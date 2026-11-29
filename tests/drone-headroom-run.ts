@@ -44,6 +44,132 @@ export const TIMING_OFFSETS = Array.from(
   (_, step) => (step - 5) * 0.004,
 );
 
+/**
+ * A confirmed peak must clear the incumbent by this much before the timing
+ * offset moves. The nightly fixture uses the same 1e-6 band for prediction
+ * and confirmed. Render noise around 1e-7 is inside the band.
+ */
+export const CONFIRMED_PEAK_EPSILON = 1e-6;
+
+/**
+ * Loudest timing offset for a confirmed render.
+ *
+ * Peaks less than CONFIRMED_PEAK_EPSILON below the loudest are one result.
+ * The incumbent offset stays when it is in that band, so a near-tie cannot
+ * swing a note from −0.02 to +0.02. When the incumbent is outside the band,
+ * the earliest grid offset in the band wins. That choice does not follow
+ * which end was louder by ~1e-7. A peak at least CONFIRMED_PEAK_EPSILON
+ * louder still replaces the incumbent.
+ */
+export function chooseConfirmedOffset(
+  incumbent: number,
+  offsets: readonly number[],
+  peaks: readonly number[],
+): { offset: number; peak: number } {
+  if (!offsets.length || offsets.length !== peaks.length) {
+    throw new Error('Each timing offset needs one measured peak.');
+  }
+  let loudest = Number.NEGATIVE_INFINITY;
+  for (const peak of peaks) {
+    if (peak === undefined || !Number.isFinite(peak)) {
+      throw new Error('A timing peak was not measured.');
+    }
+    if (peak > loudest) loudest = peak;
+  }
+  const band: number[] = [];
+  for (let index = 0; index < peaks.length; index += 1) {
+    const peak = peaks[index];
+    if (peak !== undefined && loudest - peak < CONFIRMED_PEAK_EPSILON) {
+      band.push(index);
+    }
+  }
+  const incumbentIndex = timingOffsetIndex(offsets, incumbent);
+  if (incumbentIndex >= 0 && band.includes(incumbentIndex)) {
+    const offset = offsets[incumbentIndex];
+    const peak = peaks[incumbentIndex];
+    if (offset === undefined || peak === undefined) {
+      throw new Error('The incumbent timing offset was not measured.');
+    }
+    return { offset, peak };
+  }
+  const chosen = band[0];
+  const offset = chosen === undefined ? undefined : offsets[chosen];
+  const peak = chosen === undefined ? undefined : peaks[chosen];
+  if (chosen === undefined || offset === undefined || peak === undefined) {
+    throw new Error('No timing offset was measured.');
+  }
+  return { offset, peak };
+}
+
+/** Grid index of `value`, allowing a dust difference smaller than one step. */
+function timingOffsetIndex(offsets: readonly number[], value: number): number {
+  const exact = offsets.indexOf(value);
+  if (exact >= 0) return exact;
+  let found = -1;
+  for (let index = 0; index < offsets.length; index += 1) {
+    const offset = offsets[index];
+    if (offset === undefined || Math.abs(offset - value) > 1e-9) continue;
+    if (found >= 0) return -1;
+    found = index;
+  }
+  return found;
+}
+
+/** Identity shared by a measured row and a stored worst case. */
+export function headroomCaseKey(item: {
+  sound: string;
+  root: string;
+  mode: string;
+  octave: string;
+  via: string;
+  from: string;
+  fromRoot: string;
+  fromMode: string;
+  kind: string;
+  index: number;
+  chordFrets: string;
+}): string {
+  return [
+    item.sound,
+    item.root,
+    item.mode,
+    item.octave,
+    item.via,
+    item.from,
+    item.fromRoot,
+    item.fromMode,
+    item.kind,
+    String(item.index),
+    item.chordFrets,
+  ].join('\0');
+}
+
+/**
+ * Copy stored note and chord offsets onto matching rows.
+ *
+ * The confirmed search keeps a published offset when its peak is inside the
+ * 1e-6 band. `shift` stays the linear prediction, which is still the descent
+ * start for coordinates that have not been published.
+ */
+export function attachPublishedOffsets(
+  rows: readonly HeadroomRow[],
+  published: readonly WorstCase[],
+): HeadroomRow[] {
+  const byKey = new Map<string, WorstCase>();
+  for (const item of published) byKey.set(headroomCaseKey(item), item);
+  return rows.map((row) => {
+    const prior = byKey.get(headroomCaseKey(row));
+    if (!prior || prior.noteShifts.length !== kindCount(row.kind)) {
+      return { ...row, noteShifts: [...row.noteShifts] };
+    }
+    return {
+      ...row,
+      noteShifts: [...prior.noteShifts],
+      chordShift: prior.chordShift,
+    };
+  });
+}
+
 /** The other drone root, so a key-change case leaves the key it arrives on. */
 export function keyChangeSource(
   root: string,
@@ -1026,6 +1152,8 @@ async function searchRenderedOffsets(
 ): Promise<{ confirmed: number; noteShifts: number[]; chordShift: number }> {
   const count = kindCount(row.kind);
   const offsets = new Map([...walks].map(([midi, clip]) => [midi, clip.peakAt]));
+  const published =
+    row.noteShifts.length === count ? row.noteShifts : undefined;
   let noteShifts = Array.from({ length: count }, () => row.shift);
   let chordShift = row.shift;
   const measure = async (shifts: readonly number[], chord: number) => {
@@ -1050,15 +1178,10 @@ async function searchRenderedOffsets(
       if (offset === undefined) return;
       peaks[index] = await trial(offset);
     });
-    let best = { offset: current, peak: -1 };
-    TIMING_OFFSETS.forEach((offset, index) => {
-      const peak = peaks[index] ?? -1;
-      if (peak > best.peak) best = { offset, peak };
-    });
-    return best;
+    return chooseConfirmedOffset(current, TIMING_OFFSETS, peaks);
   };
   for (let back = 0; back < count; back += 1) {
-    const chosen = await loudest(noteShifts[back] ?? row.shift, (offset) => {
+    const chosen = await loudest(published?.[back] ?? row.shift, (offset) => {
       const trial = noteShifts.slice();
       trial[back] = offset;
       return measure(trial, chordShift);
@@ -1066,7 +1189,9 @@ async function searchRenderedOffsets(
     noteShifts = noteShifts.slice();
     noteShifts[back] = chosen.offset;
   }
-  const chord = await loudest(chordShift, (offset) => measure(noteShifts, offset));
+  const chord = await loudest(published ? row.chordShift : chordShift, (offset) =>
+    measure(noteShifts, offset),
+  );
   chordShift = chord.offset;
   if (!(chord.peak > 0)) {
     throw new Error(
