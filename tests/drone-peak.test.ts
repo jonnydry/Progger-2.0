@@ -26,6 +26,7 @@ import {
   contextVoicings,
   fretKey,
   headroomCases,
+  attachPublishedOffsets,
   loudestMeasured,
   soundingCount,
   type HeadroomReport,
@@ -1045,8 +1046,12 @@ function fretSounding(key: string): number {
   return soundingCount(key.split(',').map((part) => (part === 'x' ? null : Number(part))));
 }
 
+function readSweep(): SweepFile {
+  return JSON.parse(readFileSync(WORST_FIXTURE, 'utf8')) as SweepFile;
+}
+
 function readWorst(name: BrowserName): WorstCase[] {
-  const parsed = JSON.parse(readFileSync(WORST_FIXTURE, 'utf8')) as SweepFile;
+  const parsed = readSweep();
   const expected = headroomSourceHash();
   if (parsed.sources !== expected) {
     throw new Error(
@@ -1058,6 +1063,13 @@ function readWorst(name: BrowserName): WorstCase[] {
     throw new Error(`headroom-worst.json has no ${name} cases to render`);
   }
   return block.cases;
+}
+
+/** Stored offsets for this audio tree. A sources change starts the search fresh. */
+function publishedWorst(name: BrowserName): WorstCase[] {
+  const parsed = readSweep();
+  if (parsed.sources !== headroomSourceHash()) return [];
+  return parsed[name]?.cases ?? [];
 }
 
 void test('the push job has worst cases to render', () => {
@@ -1252,7 +1264,10 @@ void test(
           browser,
           name,
           bundle,
-          headroomPage('confirm', grid.rows),
+          headroomPage(
+            'confirm',
+            attachPublishedOffsets(grid.rows ?? [], publishedWorst(name)),
+          ),
           3400000,
         )) as unknown as HeadroomReport;
         const report = mergeHeadroom(grid, confirmed);

@@ -14,18 +14,35 @@ void test('the nightly sweep opens a bot pull request and does not push main', (
   assert.match(workflow, /^permissions:\n  contents: read\n/m);
   assert.doesNotMatch(workflow, /^permissions:\n  contents: write/m);
   assert.doesNotMatch(workflow, /actions: write/);
-  assert.equal(workflow.match(/contents: write/g)?.length, 1);
-  assert.equal(workflow.match(/pull-requests: write/g)?.length, 1);
+  assert.doesNotMatch(workflow, /contents: write/);
+  assert.doesNotMatch(workflow, /pull-requests: write/);
   assert.match(
     workflow,
-    /pull-request:[\s\S]*permissions:\n      contents: write\n      pull-requests: write\n/,
+    /pull-request:[\s\S]*permissions:\n      contents: read\n      statuses: write\n/,
+  );
+  assert.equal(workflow.match(/secrets\.HEADROOM_PR_TOKEN/g)?.length, 3);
+  assert.match(workflow, /token: \$\{\{ secrets\.HEADROOM_PR_TOKEN \}\}/);
+  assert.match(workflow, /Contents: Read and write/);
+  assert.match(workflow, /Pull requests: Read and write/);
+  assert.match(
+    workflow,
+    /Open or update the bot pull request[\s\S]*GH_TOKEN: \$\{\{ secrets\.HEADROOM_PR_TOKEN \}\}/,
+  );
+  assert.match(
+    workflow,
+    /Post the nightly commit status[\s\S]*GH_TOKEN: \$\{\{ github\.token \}\}/,
+  );
+  assert.doesNotMatch(
+    workflow,
+    /Open or update the bot pull request[\s\S]*github\.token/,
   );
   assert.match(workflow, /sweep:[\s\S]*permissions:\n      contents: read\n/);
   assert.match(workflow, /npm run test:headroom-check/);
   assert.match(workflow, /HEADROOM_CHECK_RESULT/);
   assert.match(workflow, /the render check did not record a result/);
   assert.match(workflow, /per-push render check ran against that file/);
-  assert.match(workflow, /GITHUB_TOKEN does not trigger CI/);
+  assert.match(workflow, /CI runs on this pull request/);
+  assert.match(workflow, /HEADROOM_PR_TOKEN is missing/);
   assert.doesNotMatch(workflow, /pending Jonny/);
   assert.doesNotMatch(
     workflow,
@@ -66,9 +83,12 @@ void test('only the nightly workflow can open pull requests', () => {
   for (const name of files) {
     const text = readFileSync(new URL(name, workflowDir), 'utf8');
     if (name === 'headroom-nightly.yml') {
-      assert.match(text, /pull-requests: write/);
+      assert.match(text, /secrets\.HEADROOM_PR_TOKEN/);
+      assert.match(text, /gh pr create/);
       continue;
     }
     assert.doesNotMatch(text, /pull-requests:/, name);
+    assert.doesNotMatch(text, /HEADROOM_PR_TOKEN/, name);
+    assert.doesNotMatch(text, /gh pr create/, name);
   }
 });

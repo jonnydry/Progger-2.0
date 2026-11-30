@@ -124,14 +124,27 @@ jobs:
     if: always() && needs.sweep.outputs.changed == 'true' && needs.sweep.outputs.fixture != '' && needs.sweep.result != 'cancelled'
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       statuses: write
     steps:
+      # Checkout and the pull request use HEADROOM_PR_TOKEN, a fine-grained
+      # personal access token, so the pull_request event fires and ci.yml
+      # runs. Contents: Read and write. Pull requests: Read and write. The
+      # token owner needs write access to this repo.
+      - name: Require the pull request token
+        env:
+          HEADROOM_PR_TOKEN: ${{ secrets.HEADROOM_PR_TOKEN }}
+        run: |
+          if [ -z "$HEADROOM_PR_TOKEN" ]; then
+            echo '::error::Actions secret HEADROOM_PR_TOKEN is missing. Add a fine-grained personal access token for this repository with Contents: Read and write and Pull requests: Read and write. The token owner needs write access so pull_request events fire and ci.yml runs.'
+            exit 1
+          fi
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.sweep.outputs.sha }}
+          token: ${{ secrets.HEADROOM_PR_TOKEN }}
 
       - name: Commit and push the bot branch
         id: commit
@@ -215,7 +228,7 @@ jobs:
       - name: Open or update the bot pull request
         if: success() && steps.commit.outputs.sha != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.HEADROOM_PR_TOKEN }}
           RESULT: ${{ needs.sweep.outputs.result }}
           SHA: ${{ steps.commit.outputs.sha }}
           STATE: ${{ steps.status.outputs.state }}
@@ -234,7 +247,7 @@ jobs:
           body=$(cat <<EOF
           The nightly headroom sweep refreshed tests/fixtures/headroom-worst.json.
 
-          The per-push render check ran against that file before this pull request was opened or updated. A pull request opened with GITHUB_TOKEN does not trigger CI.
+          The per-push render check ran against that file before this pull request was opened or updated. CI runs on this pull request.
 
           The nightly run posted commit status headroom/nightly-verified (${STATE}) on ${SHA}:
           ${RUN_URL}
