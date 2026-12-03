@@ -11,7 +11,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { createConnection, createServer } from 'node:net';
+import { createConnection } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
 /** Lock directory for one checkout, so two worktrees do not share a vinext server. */
@@ -42,23 +42,6 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-function reservePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      if (!address || typeof address === 'string') {
-        probe.close();
-        reject(new Error('no port'));
-        return;
-      }
-      const { port } = address;
-      probe.close((error) => (error ? reject(error) : resolve(port)));
-    });
-  });
-}
-
 function waitForPort(port: number, timeoutMs: number) {
   const started = Date.now();
   return new Promise<void>((resolve, reject) => {
@@ -85,6 +68,9 @@ async function readLiveOrigin(): Promise<string | null> {
     const info = JSON.parse(await readFile(VINE_LOCK, 'utf8')) as VineLock;
     if (!pidAlive(info.pid) || !info.appUrl) return null;
     const port = Number(new URL(info.appUrl).port);
+    // Vinext writes the requested port before it binds. Port 0 is that
+    // placeholder, and a just-released port can make Vite bind the next one.
+    if (!Number.isInteger(port) || port <= 0) return null;
     await waitForPort(port, 1_000);
     return info.appUrl;
   } catch {
@@ -162,7 +148,18 @@ async function stopIfOwnerAndIdle() {
   await rm(SHARE, { recursive: true, force: true });
 }
 
-function startServer(port: number): { child: ChildProcess; log: () => string } {
+/** The published vinext URL, once that port is accepting connections. */
+async function waitForPublishedOrigin(timeoutMs: number): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const live = await readLiveOrigin();
+    if (live) return live;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error('dev server did not publish an origin');
+}
+
+function startServer(): { child: ChildProcess; log: () => string } {
   // The server must outlive this process: the test file that starts it
   // exits as soon as its own tests finish, while other files still use the
   // server. Piped stdio breaks that both ways: child.unref() does not
@@ -174,7 +171,11 @@ function startServer(port: number): { child: ChildProcess; log: () => string } {
   const logFd = openSync(logPath, 'w');
   const child = spawn(
     'npx',
-    ['vinext', 'dev', '--port', String(port), '--host', '127.0.0.1'],
+    // Port 0 asks the kernel for a free port. Reserving a port and passing it
+    // back races: the port can still be busy, Vite (strictPort off) listens
+    // on the next one, and the starter reports the port it asked for while
+    // every other holder reads the published URL.
+    ['vinext', 'dev', '--port', '0', '--host', '127.0.0.1'],
     {
       cwd: fileURLToPath(new URL('..', import.meta.url)),
       detached: true,
@@ -223,14 +224,13 @@ async function ensureOrigin(): Promise<string> {
     let child: ChildProcess | undefined;
     let log: () => string = () => '';
     try {
-      const port = await reservePort();
-      const started = startServer(port);
+      const started = startServer();
       child = started.child;
       log = started.log;
       await writeFile(`${SHARE}/pid`, String(started.child.pid ?? ''));
-      await waitForPort(port, 90_000);
-      await writeFile(`${SHARE}/origin`, `http://127.0.0.1:${port}`);
-      return `http://127.0.0.1:${port}`;
+      const origin = await waitForPublishedOrigin(90_000);
+      await writeFile(`${SHARE}/origin`, origin);
+      return origin;
     } catch (error) {
       const fallback = await readLiveOrigin();
       if (fallback) {
