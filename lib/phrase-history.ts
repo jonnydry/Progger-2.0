@@ -1,5 +1,10 @@
 import { QUALITIES } from './harmony.ts';
 import { ROOTS, SCALES } from './music.ts';
+import {
+  parsePhraseLocks,
+  samePhraseLocks,
+  type PhraseLocks,
+} from './phrase-schema.ts';
 
 /**
  * Phrase history, version 2.
@@ -14,20 +19,8 @@ export const PHRASE_HISTORY_LIMIT = 3;
 const SCALE_IDS = new Set(SCALES.map((scale) => scale.id));
 const QUALITY_IDS = new Set(QUALITIES.map((quality) => quality.id));
 const ROOT_SET = new Set<string>(ROOTS);
-const CONTOURS = new Set(['arch', 'rise', 'fall', 'wave']);
-const RHYTHMS = new Set(['quarters', 'eighths', 'long-short', 'push']);
-const REGISTERS = new Set(['low', 'mid', 'high']);
-const CADENCES = new Set(['root', 'third', 'fifth']);
 
-export type PhraseHistoryLocks = {
-  contour?: 'arch' | 'rise' | 'fall' | 'wave';
-  rhythm?: 'quarters' | 'eighths' | 'long-short' | 'push';
-  register?: 'low' | 'mid' | 'high';
-  cadence?: 'root' | 'third' | 'fifth';
-  chromatic?: boolean;
-  pickup?: boolean;
-  turnaround?: string;
-};
+export type PhraseHistoryLocks = PhraseLocks;
 
 export type PhraseHistoryNote = {
   name: string;
@@ -110,65 +103,6 @@ function integer(value: unknown, min: number, max: number): number | null {
   if (typeof value !== 'number' || !Number.isInteger(value)) return null;
   if (value < min || value > max) return null;
   return value;
-}
-
-function oneOf<T extends string>(
-  value: unknown,
-  allowed: Set<string>,
-): T | null {
-  return typeof value === 'string' && allowed.has(value) ? (value as T) : null;
-}
-
-function locksOf(value: unknown): PhraseHistoryLocks | null {
-  if (value === undefined) return {};
-  if (!isRecord(value)) return null;
-  const locks: PhraseHistoryLocks = {};
-  if (value.contour !== undefined) {
-    const contour = oneOf<NonNullable<PhraseHistoryLocks['contour']>>(
-      value.contour,
-      CONTOURS,
-    );
-    if (!contour) return null;
-    locks.contour = contour;
-  }
-  if (value.rhythm !== undefined) {
-    const rhythm = oneOf<NonNullable<PhraseHistoryLocks['rhythm']>>(
-      value.rhythm,
-      RHYTHMS,
-    );
-    if (!rhythm) return null;
-    locks.rhythm = rhythm;
-  }
-  if (value.register !== undefined) {
-    const register = oneOf<NonNullable<PhraseHistoryLocks['register']>>(
-      value.register,
-      REGISTERS,
-    );
-    if (!register) return null;
-    locks.register = register;
-  }
-  if (value.cadence !== undefined) {
-    const cadence = oneOf<NonNullable<PhraseHistoryLocks['cadence']>>(
-      value.cadence,
-      CADENCES,
-    );
-    if (!cadence) return null;
-    locks.cadence = cadence;
-  }
-  if (value.chromatic !== undefined) {
-    if (typeof value.chromatic !== 'boolean') return null;
-    if (value.chromatic) locks.chromatic = true;
-  }
-  if (value.pickup !== undefined) {
-    if (typeof value.pickup !== 'boolean') return null;
-    if (value.pickup) locks.pickup = true;
-  }
-  if (value.turnaround !== undefined) {
-    const turnaround = text(value.turnaround, 24);
-    if (!turnaround) return null;
-    locks.turnaround = turnaround;
-  }
-  return locks;
 }
 
 function noteOf(value: unknown): PhraseHistoryNote | null {
@@ -260,7 +194,7 @@ export function phraseHistoryEntry(input: {
     input.place === 'scale' || input.place === 'chord' ? input.place : null;
   const chord = chordOf(input.chord);
   const chordNotes = notesOf(input.chordNotes);
-  const locks = locksOf(input.locks ?? {});
+  const locks = parsePhraseLocks(input.locks ?? {});
   if (
     seed === null ||
     bars === null ||
@@ -278,18 +212,6 @@ export function phraseHistoryEntry(input: {
     delete locks.turnaround;
   }
   return { seed, bars, scaleRoot, scaleId, place, chord, chordNotes, locks };
-}
-
-function sameLocks(a: PhraseHistoryLocks, b: PhraseHistoryLocks): boolean {
-  return (
-    a.contour === b.contour &&
-    a.rhythm === b.rhythm &&
-    a.register === b.register &&
-    a.cadence === b.cadence &&
-    Boolean(a.chromatic) === Boolean(b.chromatic) &&
-    Boolean(a.pickup) === Boolean(b.pickup) &&
-    a.turnaround === b.turnaround
-  );
 }
 
 function sameNotes(
@@ -344,7 +266,7 @@ export function samePhraseHistoryEntry(
     a.place === b.place &&
     sameChord(a.chord, b.chord) &&
     sameNotes(a.chordNotes, b.chordNotes) &&
-    sameLocks(a.locks, b.locks)
+    samePhraseLocks(a.locks, b.locks)
   );
 }
 
@@ -510,7 +432,7 @@ function entryOf(value: unknown): PhraseHistoryEntry | null {
   if (!('chord' in value) || !place) return null;
   const chord = chordOf(value.chord);
   const chordNotes = notesOf(value.chordNotes);
-  const locks = locksOf(value.locks);
+  const locks = parsePhraseLocks(value.locks);
   if (
     seed === null ||
     bars === null ||
