@@ -192,7 +192,9 @@ async function drivePhrases(page, origin, dir) {
   check(tempoSummary.includes('2-bar'), tempoSummary);
   check(tempoSummary.includes('96 BPM'), tempoSummary);
   check(tempoSummary.includes('straight'), tempoSummary);
-  await page.getByText('Same seed replays this phrase.', { exact: true }).waitFor();
+  await page
+    .locator('#phrase-seed-help', { hasText: /^Same seed replays this phrase\.$/ })
+    .waitFor();
   await shot(page, dir, '01-open.png');
   await page.locator('.deck-feel > summary').click();
   check(
