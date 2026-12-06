@@ -7,6 +7,29 @@ import {
   type Pattern,
 } from './music.ts';
 import type { PhraseFretMark } from './phrase-marks.ts';
+import {
+  CADENCES,
+  CONTOURS,
+  PHRASE_OPTION_KEYS,
+  REGISTERS,
+  RHYTHMS,
+  type CadenceTarget,
+  type Contour,
+  type PersistedPhrasePlan,
+  type PhraseLocks,
+  type PhraseOptionKey,
+  type RegisterName,
+  type RhythmId,
+} from './phrase-schema.ts';
+
+export type {
+  CadenceTarget,
+  Contour,
+  PersistedPhrasePlan,
+  PhraseLocks,
+  RegisterName,
+  RhythmId,
+} from './phrase-schema.ts';
 
 /**
  * Rule-based phrase generator.
@@ -165,44 +188,16 @@ function nextSearchAttempt(): void {
   phraseSearchRefused = false;
 }
 
-export type Contour = 'arch' | 'rise' | 'fall' | 'wave';
-export type RhythmId = 'quarters' | 'eighths' | 'long-short' | 'push';
-export type RegisterName = 'low' | 'mid' | 'high';
-export type CadenceTarget = 'root' | 'third' | 'fifth';
 export type Feel = 'straight' | 'swing';
 export type PhraseDotVisibility = 'shown' | 'hidden';
 
 export type PhraseForm = 'answer' | 'sentence';
 
-export type PhrasePlan = {
-  contour: Contour;
-  rhythm: RhythmId;
-  register: RegisterName;
-  cadence: CadenceTarget;
+export type PhrasePlan = PersistedPhrasePlan & {
   /** Answer is two bars. Sentence is four. Absent on older plans. */
   form?: PhraseForm;
   /** One cell-id string per bar, in order. */
   cells?: readonly string[];
-  /** Present when optional chromatic approaches are enabled. */
-  chromatic?: boolean;
-  /** Present when optional upbeat pickup start is enabled. */
-  pickup?: boolean;
-  /** Present on 4-bar phrases when a turnaround chord shapes bars 3–4. */
-  turnaround?: string;
-};
-
-/** Songwriting locks: pin any of these and the rest is still seeded. */
-export type PhraseLocks = {
-  contour?: Contour;
-  rhythm?: RhythmId;
-  register?: RegisterName;
-  cadence?: CadenceTarget;
-  /** Optional half-step chromatic approaches into strong chord tones / cadence. */
-  chromatic?: boolean;
-  /** Optional upbeat pickup entry on beat 0.5 ("and of 1"). */
-  pickup?: boolean;
-  /** Optional diatonic turnaround chord symbol for bars 3–4 of a 4-bar phrase. */
-  turnaround?: string;
 };
 
 export type PhraseNote = {
@@ -250,15 +245,19 @@ export type PhraseResult =
   | { ok: true; phrase: Phrase }
   | { ok: false; reason: PhraseFailure };
 
-const CONTOURS = ['arch', 'rise', 'fall', 'wave'] as const;
-const RHYTHMS = ['quarters', 'eighths', 'long-short', 'push'] as const;
+const RHYTHM_DRAW_WEIGHT_BY_ID: Record<RhythmId, number> = {
+  quarters: 1,
+  eighths: 5,
+  'long-short': 1,
+  push: 1,
+};
 /**
  * Rhythm draw, in `RHYTHMS` order. Five parts eighths to one part each for
  * the slower and pushed lanes, as signed off in #102.
  */
-export const RHYTHM_DRAW_WEIGHTS: readonly number[] = [1, 5, 1, 1];
-const REGISTERS = ['low', 'mid', 'high'] as const;
-const CADENCES = ['root', 'third', 'fifth'] as const;
+export const RHYTHM_DRAW_WEIGHTS: readonly number[] = RHYTHMS.map(
+  (id) => RHYTHM_DRAW_WEIGHT_BY_ID[id],
+);
 export const REGISTER_LOW: Record<RegisterName, number> = {
   low: 40,
   mid: 55,
@@ -699,6 +698,21 @@ export function rulePlan(
   return applyLocks(rolled, locks, choices);
 }
 
+const APPLY_LOCK_OPTION: Record<
+  PhraseOptionKey,
+  (next: PhrasePlan, locks: PhraseLocks) => void
+> = {
+  chromatic: (next, locks) => {
+    if (locks.chromatic) next.chromatic = true;
+  },
+  pickup: (next, locks) => {
+    if (locks.pickup) next.pickup = true;
+  },
+  // Turnaround is validated against diatonic chord options and attached
+  // in composePhrase once the 4-bar chord context is resolved.
+  turnaround: () => {},
+};
+
 function applyLocks(
   plan: PhrasePlan,
   locks: PhraseLocks | undefined,
@@ -716,8 +730,9 @@ function applyLocks(
     register: locks?.register ?? plan.register,
     cadence,
   };
-  if (locks?.chromatic) next.chromatic = true;
-  if (locks?.pickup) next.pickup = true;
+  if (locks) {
+    for (const key of PHRASE_OPTION_KEYS) APPLY_LOCK_OPTION[key](next, locks);
+  }
   return next;
 }
 

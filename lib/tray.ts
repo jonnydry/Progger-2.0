@@ -1,5 +1,9 @@
 import { QUALITIES } from './harmony.ts';
 import { ROOTS, SCALES, pretty } from './music.ts';
+import {
+  parsePersistedPhrasePlan,
+  type PersistedPhrasePlan,
+} from './phrase-schema.ts';
 
 /**
  * Practice tray, version 1.
@@ -17,20 +21,8 @@ export const PHRASE_STOP_EVENT = 'progger-phrase-stop';
 const SCALE_IDS = new Set(SCALES.map((scale) => scale.id));
 const QUALITY_IDS = new Set(QUALITIES.map((quality) => quality.id));
 const ROOT_SET = new Set<string>(ROOTS);
-const CONTOURS = new Set(['arch', 'rise', 'fall', 'wave']);
-const RHYTHMS = new Set(['quarters', 'eighths', 'long-short', 'push']);
-const REGISTERS = new Set(['low', 'mid', 'high']);
-const CADENCES = new Set(['root', 'third', 'fifth']);
 
-export type TrayPlan = {
-  contour: 'arch' | 'rise' | 'fall' | 'wave';
-  rhythm: 'quarters' | 'eighths' | 'long-short' | 'push';
-  register: 'low' | 'mid' | 'high';
-  cadence: 'root' | 'third' | 'fifth';
-  chromatic?: boolean;
-  pickup?: boolean;
-  turnaround?: string;
-};
+export type TrayPlan = PersistedPhrasePlan;
 
 /** `beat` is the onset in quarter-note beats. Playback uses it as-is. */
 export type TrayPhraseNote = {
@@ -400,13 +392,6 @@ function numberIn(value: unknown, min: number, max: number): number | null {
   return value;
 }
 
-function oneOf<T extends string>(
-  value: unknown,
-  allowed: Set<string>,
-): T | null {
-  return typeof value === 'string' && allowed.has(value) ? (value as T) : null;
-}
-
 function rootOf(value: unknown): string | null {
   return typeof value === 'string' && ROOT_SET.has(value) ? value : null;
 }
@@ -537,23 +522,6 @@ function chordRefOf(value: unknown): TrayChordRef | null | undefined {
     : { symbol, root, qualityId, notes, fromContext };
 }
 
-function planOf(value: unknown): TrayPlan | null {
-  if (!isRecord(value)) return null;
-  const contour = oneOf<TrayPlan['contour']>(value.contour, CONTOURS);
-  const rhythm = oneOf<TrayPlan['rhythm']>(value.rhythm, RHYTHMS);
-  const register = oneOf<TrayPlan['register']>(value.register, REGISTERS);
-  const cadence = oneOf<TrayPlan['cadence']>(value.cadence, CADENCES);
-  if (!contour || !rhythm || !register || !cadence) return null;
-  const plan: TrayPlan = { contour, rhythm, register, cadence };
-  if (value.chromatic === true) plan.chromatic = true;
-  if (value.pickup === true) plan.pickup = true;
-  if (typeof value.turnaround === 'string') {
-    const turnaround = text(value.turnaround, 24);
-    if (turnaround) plan.turnaround = turnaround;
-  }
-  return plan;
-}
-
 function handed(value: Record<string, unknown>): {
   degrees: boolean;
   left: boolean;
@@ -573,7 +541,7 @@ function phraseOf(value: Record<string, unknown>): TrayPhrase | null {
   const tempo = integer(value.tempo, 40, 240);
   const slow = flag(value.slow);
   const swing = numberIn(value.swing, 0, 1);
-  const plan = planOf(value.plan);
+  const plan = parsePersistedPhrasePlan(value.plan);
   const seed = integer(value.seed, 0, 0xffffffff);
   const position = integer(value.position, 0, 48);
   const view = viewOf(value.view);
