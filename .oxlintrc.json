@@ -10,7 +10,10 @@
     "jsx-a11y",
     "nextjs"
   ],
-  "jsPlugins": ["./scripts/oxlint-headroom-plugin.mjs"],
+  "jsPlugins": [
+    "./scripts/oxlint-hydration-plugin.mjs",
+    "./scripts/oxlint-headroom-plugin.mjs"
+  ],
   "categories": {
     "correctness": "error"
   },
@@ -54,6 +57,8 @@
     "typescript/no-require-imports": "error",
     "typescript/no-unnecessary-type-constraint": "error",
     "typescript/no-unsafe-function-type": "error",
+    "progger/no-react-internals": "error",
+    "progger/hydrated-app-navigation": "error",
     "progger-headroom/no-live-headroom-fixture": "error"
   },
   "overrides": [

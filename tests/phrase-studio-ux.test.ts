@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser, Page } from 'playwright';
+import { gotoApp, reloadApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 
@@ -18,7 +19,7 @@ void test(
         viewport: { width: 1280, height: 900 },
         deviceScaleFactor: 1,
       });
-      await page.goto(server.origin, { waitUntil: 'networkidle' });
+      await gotoApp(page, server.origin, { waitUntil: 'networkidle' });
       await page.getByRole('button', { name: 'Phrases' }).click();
       await page.locator('#phrase-tab-host .phrase-staff').waitFor();
 
@@ -306,7 +307,7 @@ void test(
       );
 
       // Cold reload Stash restore (Phrases closed & PhrasePanel chunk not yet loaded).
-      await page.reload({ waitUntil: 'networkidle' });
+      await reloadApp(page);
       await page.locator('.tray-open').click();
       await page.locator('#practice-tray').waitFor({ state: 'visible' });
       await page
@@ -368,9 +369,7 @@ void test(
 
       // Accessibility checks: no double note list in a11y tree, one wording across buttons & fallback list, commas & "open" on fret 0, and fretboard tooltips never say "fret 0".
       assert.equal(
-        await page
-          .getByRole('list', { name: 'Phrase notes in order' })
-          .count(),
+        await page.getByRole('list', { name: 'Phrase notes in order' }).count(),
         0,
         'sr-only note list should be aria-hidden while interactive tablature buttons are rendered',
       );
@@ -473,8 +472,9 @@ void test(
             .querySelector('input[name="neck-viewport"]')
             ?.getAttribute('aria-valuetext') ?? '',
         caption:
-          document.querySelector('.connection-caption p')?.textContent?.trim() ??
-          '',
+          document
+            .querySelector('.connection-caption p')
+            ?.textContent?.trim() ?? '',
         overviewText:
           document
             .querySelector('.overview-map[role="slider"]')
@@ -591,9 +591,7 @@ void test(
       const faster = page.getByRole('button', { name: /Faster tempo/ });
       await faster.click();
       await faster.click();
-      await page
-        .locator('.phrase-quick-bpm', { hasText: '112 BPM' })
-        .waitFor();
+      await page.locator('.phrase-quick-bpm', { hasText: '112 BPM' }).waitFor();
       const feelSummary = (
         await page.locator('.deck-feel > summary').innerText()
       ).replace(/\s+/g, ' ');

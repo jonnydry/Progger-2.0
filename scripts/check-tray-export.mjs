@@ -80,22 +80,14 @@ try {
       const page = await browser.newPage({ deviceScaleFactor: 1 });
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 900 });
-        await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+        await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(
+          () => document.documentElement.dataset.hydrated === 'true',
+        );
         await page.locator('.tray-open').waitFor();
         const toggle = page.getByRole('switch', { name: 'Day theme' });
-        // networkidle does not mean hydrated: a click that lands before
-        // hydration can be lost or replayed late. Re-read the switch and
-        // click again until the day theme actually applies.
-        for (let attempt = 0; attempt < 6; attempt += 1) {
-          if ((await toggle.getAttribute('aria-checked')) === 'true') break;
+        if ((await toggle.getAttribute('aria-checked')) !== 'true') {
           await toggle.click();
-          await page
-            .waitForFunction(
-              () => document.documentElement.dataset.theme === 'day',
-              null,
-              { timeout: 5_000 },
-            )
-            .catch(() => {});
         }
         await page.waitForFunction(
           () => document.documentElement.dataset.theme === 'day',

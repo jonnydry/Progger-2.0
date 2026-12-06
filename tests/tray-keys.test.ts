@@ -6,6 +6,7 @@ import {
   TRAY_UNREADABLE_NOTE,
   type TrayPhrase,
 } from '../lib/tray.ts';
+import { gotoApp, reloadApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 import { openTray } from './open-tray.ts';
@@ -80,7 +81,7 @@ void test(
       },
       [TRAY_KEY, JSON.stringify({ version: 1, items: [phrase] })] as const,
     );
-    await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+    await gotoApp(page, `${server.origin}/`);
     await openTray(page);
     await page.waitForFunction(() => {
       const panel = document.querySelector('#practice-tray');
@@ -174,12 +175,12 @@ void test(
       JSON.stringify({ version: 1, items: { id: 'nope' } }),
     ];
     for (const raw of unread) {
-      await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+      await gotoApp(page, `${server.origin}/`);
       await page.evaluate(([key, value]) => localStorage.setItem(key, value), [
         TRAY_KEY,
         raw,
       ] as const);
-      await page.reload({ waitUntil: 'networkidle' });
+      await reloadApp(page);
       await openTray(page);
       await page.getByText(TRAY_UNREADABLE_NOTE).waitFor();
       assert.equal(
@@ -195,7 +196,7 @@ void test(
       await page.locator('#practice-tray').waitFor({ state: 'detached' });
     }
     await page.evaluate((key) => localStorage.removeItem(key), TRAY_KEY);
-    await page.reload({ waitUntil: 'networkidle' });
+    await reloadApp(page);
     await openTray(page);
     await page.getByRole('heading', { name: 'Nothing saved yet' }).waitFor();
     assert.equal(await page.getByText(TRAY_UNREADABLE_NOTE).count(), 0);
