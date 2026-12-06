@@ -10,6 +10,7 @@
     "jsx-a11y",
     "nextjs"
   ],
+  "jsPlugins": ["./scripts/oxlint-headroom-plugin.mjs"],
   "categories": {
     "correctness": "error"
   },
@@ -52,7 +53,8 @@
     "typescript/no-namespace": "error",
     "typescript/no-require-imports": "error",
     "typescript/no-unnecessary-type-constraint": "error",
-    "typescript/no-unsafe-function-type": "error"
+    "typescript/no-unsafe-function-type": "error",
+    "progger-headroom/no-live-headroom-fixture": "error"
   },
   "overrides": [
     {
@@ -67,9 +69,7 @@
       }
     },
     {
-      "files": [
-        "components/fretboard.tsx"
-      ],
+      "files": ["components/fretboard.tsx"],
       "rules": {
         "jsx-a11y/no-noninteractive-tabindex": "off"
       }
