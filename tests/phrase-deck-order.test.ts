@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
+import { gotoApp, openPhrases } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 
@@ -11,22 +12,6 @@ type Control = {
   disabled: boolean;
   tabIndex: number;
 };
-
-async function openPhrases(page: Page) {
-  const open = page.locator('.phrase-open');
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    if ((await open.getAttribute('aria-expanded')) !== 'true') {
-      await open.click({ timeout: 5_000 });
-    }
-    const shown = await page
-      .locator('.deck-key-play')
-      .waitFor({ state: 'visible', timeout: 1_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (shown) return;
-  }
-  await page.locator('.deck-key-play').waitFor({ state: 'visible' });
-}
 
 async function deckControls(page: Page): Promise<Control[]> {
   return page.evaluate(() => {
@@ -307,7 +292,7 @@ void test(
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: 1,
     });
-    await page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+    await gotoApp(page, `${server.origin}/`);
     await page.waitForSelector('.phrase-open');
 
     for (const width of [1440, 900, 800, 500, 390, 320]) {
@@ -413,7 +398,7 @@ void test(
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: 1,
     });
-    await page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+    await gotoApp(page, `${server.origin}/`);
     await page.waitForSelector('.phrase-open');
     await openPhrases(page);
 
@@ -637,7 +622,7 @@ void test(
         };
       })();`,
     });
-    await page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+    await gotoApp(page, `${server.origin}/`);
     await page.waitForSelector('.phrase-open');
     await openPhrases(page);
     await openDeckFolds(page);
@@ -749,7 +734,7 @@ void test(
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: 1,
     });
-    await page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+    await gotoApp(page, `${server.origin}/`);
     await page.waitForSelector('.phrase-open');
     await openPhrases(page);
 
@@ -879,22 +864,10 @@ void test(
     await page.route('**/*phrase-panel*', (route) =>
       blocked ? route.abort() : route.continue(),
     );
-    await page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+    await gotoApp(page, `${server.origin}/`);
     await page.waitForSelector('.phrase-open');
-    /* A click can land before hydration; keep opening until the launcher
-       section exists, as openPhrases does for the loaded panel. */
-    const openButton = page.locator('.phrase-open');
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      if ((await openButton.getAttribute('aria-expanded')) !== 'true') {
-        await openButton.click({ timeout: 5_000 });
-      }
-      const shown = await page
-        .locator('.phrase-launcher')
-        .waitFor({ state: 'visible', timeout: 1_000 })
-        .then(() => true)
-        .catch(() => false);
-      if (shown) break;
-    }
+    await page.locator('.phrase-open').click();
+    await page.locator('.phrase-launcher').waitFor({ state: 'visible' });
     const retry = page
       .locator('.phrase-launcher')
       .getByRole('button', { name: 'Retry' });

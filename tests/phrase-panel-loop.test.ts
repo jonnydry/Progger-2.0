@@ -1,20 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Page } from 'playwright';
+import { gotoApp, openPhrases } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
-
-async function openPhrases(page: Page) {
-  await page.locator('.phrase-open').click();
-  await page.locator('.phrase-panel').waitFor({ state: 'visible' });
-  await page.locator('.phrase-action', { hasText: 'Play' }).waitFor();
-  for (const selector of ['.deck-build', '.deck-feel']) {
-    const fold = page.locator(selector);
-    if ((await fold.getAttribute('open')) === null) {
-      await fold.locator('> summary').click();
-    }
-  }
-}
 
 /**
  * Loop off during a pass must call finishPass and return. Falling
@@ -28,8 +16,8 @@ void test('turning Loop off mid-pass keeps the running pass', async (t) => {
     viewport: { width: 1280, height: 900 },
   });
   try {
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await gotoApp(page, server.origin);
+    await openPhrases(page, { openFolds: true });
     await page
       .locator('button[aria-pressed="true"]', { hasText: '2 bars' })
       .waitFor();

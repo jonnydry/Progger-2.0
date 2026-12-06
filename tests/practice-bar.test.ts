@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser, Page } from 'playwright';
+import { gotoApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 
@@ -160,7 +161,7 @@ for (const name of ['chromium', 'firefox'] as const) {
         viewport: { width: 1280, height: 900 },
         deviceScaleFactor: 1,
       });
-      await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+      await gotoApp(page, `${server.origin}/`, { waitUntil: 'networkidle' });
       await page.waitForSelector('#drone-toggle');
       await page.waitForSelector('.phrase-open');
 

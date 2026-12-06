@@ -179,6 +179,17 @@ export default function Home() {
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
+  useEffect(() => {
+    const expected = location.hash === '#match' ? 'match' : 'explore';
+    if (page !== expected) return;
+    document.documentElement.dataset.hydrated = 'true';
+  }, [page]);
+  useEffect(
+    () => () => {
+      delete document.documentElement.dataset.hydrated;
+    },
+    [],
+  );
   useLayoutEffect(() => {
     if (page !== 'match') return;
     const point = pendingMatchReturn.current;

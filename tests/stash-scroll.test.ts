@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
+import { gotoApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 import { openTray } from './open-tray.ts';
@@ -39,7 +40,7 @@ void test(
       deviceScaleFactor: 1,
     });
     try {
-      await page.goto(server.origin, { waitUntil: 'networkidle' });
+      await gotoApp(page, server.origin, { waitUntil: 'networkidle' });
       await page.locator('.tray-open').waitFor();
       for (const width of [390, 1280]) {
         await page.setViewportSize({ width, height: 900 });

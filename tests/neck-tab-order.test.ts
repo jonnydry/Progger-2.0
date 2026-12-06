@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser } from 'playwright';
+import { gotoApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 
@@ -18,9 +19,7 @@ void test(
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 1,
     });
-    await page.goto(`${server.origin}/`, {
-      waitUntil: 'domcontentloaded',
-    });
+    await gotoApp(page, `${server.origin}/`);
     await page.waitForSelector('.neck .connection-controls');
     await page.waitForFunction(() => {
       const neck = document.querySelector('.neck');

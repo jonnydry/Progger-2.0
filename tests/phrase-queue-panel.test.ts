@@ -2,36 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { TRAY_KEY } from '../lib/tray.ts';
+import { gotoApp, openPhrases } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
-
-async function openPhrases(page: Page) {
-  const button = page.locator('.phrase-open');
-  await button.waitFor();
-  // The server-rendered button accepts a click before React attaches its
-  // handler. networkidle does not wait for that, so on a busy runner the
-  // click is lost and .phrase-panel never appears.
-  await page.waitForFunction(() => {
-    const node = document.querySelector('.phrase-open');
-    if (!node) return false;
-    return Object.keys(node).some((key) => key.startsWith('__reactProps'));
-  });
-  await button.click();
-  try {
-    await page.locator('.phrase-panel').waitFor({ state: 'visible' });
-  } catch (error) {
-    if ((await button.getAttribute('aria-expanded')) === 'true') throw error;
-    await button.click();
-    await page.locator('.phrase-panel').waitFor({ state: 'visible' });
-  }
-  await page.locator('.phrase-action', { hasText: 'Play' }).waitFor();
-  for (const selector of ['.deck-build', '.deck-feel']) {
-    const fold = page.locator(selector);
-    if ((await fold.getAttribute('open')) === null) {
-      await fold.locator('> summary').click();
-    }
-  }
-}
 
 async function watchRestart(page: Page) {
   await page.evaluate(() => {
@@ -298,8 +271,8 @@ void test('choosing bars while Loop is on does not restart the pass', async (t) 
     page = await browser.newPage({
       viewport: { width: 1280, height: 900 },
     });
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await gotoApp(page, server.origin);
+    await openPhrases(page, { openFolds: true });
     await playLooping(page);
     const soundingNotes = await phraseNotes(page);
     const soundingBars = await staffBars(page);
@@ -348,8 +321,8 @@ void test('choosing bars while a pass is finishing does not restart it', async (
     page = await browser.newPage({
       viewport: { width: 1280, height: 900 },
     });
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await gotoApp(page, server.origin);
+    await openPhrases(page, { openFolds: true });
     await playLooping(page);
     await page.locator('.phrase-action', { hasText: 'Loop' }).click();
     await page
@@ -429,8 +402,8 @@ void test('two quick New phrases while Loop is on never show the dropped phrase'
     page = await browser.newPage({
       viewport: { width: 1280, height: 900 },
     });
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await gotoApp(page, server.origin);
+    await openPhrases(page, { openFolds: true });
     await playLooping(page);
     const soundingNotes = await phraseNotes(page);
     const soundingSeed = await seedOf(page);
@@ -497,8 +470,8 @@ void test('New phrase while a pass is finishing keeps the finishing phrase on sc
     page = await browser.newPage({
       viewport: { width: 1280, height: 900 },
     });
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await gotoApp(page, server.origin);
+    await openPhrases(page, { openFolds: true });
     await playLooping(page);
     const finishingNotes = await phraseNotes(page);
     assert.ok(finishingNotes.length > 2, finishingNotes.join(' | '));
@@ -559,10 +532,10 @@ void test('saving while a phrase waits for the bar line stashes the sounding phr
       viewport: { width: 1280, height: 900 },
     });
     await installPhraseHandoffHold(page);
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
+    await gotoApp(page, server.origin);
     await page.evaluate((key) => localStorage.removeItem(key), TRAY_KEY);
     await chooseRoot(page, 'E');
-    await openPhrases(page);
+    await openPhrases(page, { openFolds: true });
     const panel = page.locator('.phrase-panel');
     const scaleId = await panel.getAttribute('data-scale-id');
     const scaleName = (
@@ -681,9 +654,9 @@ void test('saving while a chord change waits stashes the sounding chord', async 
       viewport: { width: 1280, height: 900 },
     });
     await installPhraseHandoffHold(page);
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
+    await gotoApp(page, server.origin);
     await page.evaluate((key) => localStorage.removeItem(key), TRAY_KEY);
-    await openPhrases(page);
+    await openPhrases(page, { openFolds: true });
     await page.getByRole('button', { name: 'Chords' }).click();
     await chooseRoot(page, 'C');
     await chooseSearch(page, 'Search chord quality', 'minor', /^Minor m$/);
@@ -769,8 +742,8 @@ void test('Loop off, on, and off in one cadence does not leave the player loopin
     page = await browser.newPage({
       viewport: { width: 1280, height: 900 },
     });
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await gotoApp(page, server.origin);
+    await openPhrases(page, { openFolds: true });
     await playLooping(page);
     const finishingNotes = await phraseNotes(page);
     assert.ok(finishingNotes.length > 2, finishingNotes.join(' | '));
