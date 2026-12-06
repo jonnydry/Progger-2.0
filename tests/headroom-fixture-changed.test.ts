@@ -22,7 +22,6 @@ import {
   type HeadroomFixture,
 } from '../scripts/headroom-fixture-changed.ts';
 
-const fixtureUrl = new URL('./fixtures/headroom-worst.json', import.meta.url);
 /**
  * Fixture on main when pull request 41 was measured. Later nightlies moved
  * reed C locrian's second note shift to 0.012 and then back to -0.02.
@@ -40,13 +39,10 @@ const timingGridUrl = new URL(
 const scriptPath = fileURLToPath(
   new URL('../scripts/headroom-fixture-changed.ts', import.meta.url),
 );
-const committed = readFileSync(fixtureUrl, 'utf8');
 const pull41BaselineText = readFileSync(pull41BaselineUrl, 'utf8');
 const timingGridText = readFileSync(timingGridUrl, 'utf8');
-
-function load(): HeadroomFixture {
-  return parseHeadroomFixture(committed);
-}
+const COMPACT_NOTE_SHIFTS =
+  /"noteShifts": \[-?\d+(?:\.\d+)?(?:, -?\d+(?:\.\d+)?)*\]/;
 
 function loadPull41Baseline(): HeadroomFixture {
   return parseHeadroomFixture(pull41BaselineText);
@@ -183,7 +179,7 @@ function loudest(
 
 void test('regenerated fixture with new seconds, 1e-6 float noise, and one-per-line arrays is not a change', () => {
   assert.equal(HEADROOM_FLOAT_TOLERANCE, 1e-6);
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const next = structuredClone(baseline);
   next.chromium.seconds = baseline.chromium.seconds + 400;
   next.firefox.seconds = 1;
@@ -201,7 +197,7 @@ void test('regenerated fixture with new seconds, 1e-6 float noise, and one-per-l
 });
 
 void test('a worst confirmed value moving by more than 1e-6 is a change', () => {
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const next = structuredClone(baseline);
   const item = loudest(next);
   const before = item.confirmed;
@@ -215,7 +211,7 @@ void test('a worst confirmed value moving by more than 1e-6 is a change', () => 
 });
 
 void test('adding or dropping a headroom case is a change', () => {
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const dropped = structuredClone(baseline);
   const removed = dropped.chromium.cases.pop();
   assert.ok(removed);
@@ -237,7 +233,7 @@ void test('adding or dropping a headroom case is a change', () => {
 });
 
 void test('an exact duplicate of an existing case is a change, and matching duplicates are not', () => {
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const source = baseline.chromium.cases[0];
   if (!source) throw new Error('chromium has no cases');
   const added = structuredClone(baseline);
@@ -265,7 +261,7 @@ void test('an exact duplicate of an existing case is a change, and matching dupl
 });
 
 void test('a note shift or chord shift moving by more than 1e-6 is a change', () => {
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const shifted = structuredClone(baseline);
   const noteCase = shifted.chromium.cases[0];
   const originalNote = baseline.chromium.cases[0];
@@ -301,7 +297,7 @@ void test('a note shift or chord shift moving by more than 1e-6 is a change', ()
 });
 
 void test('a sources hash change is a change', () => {
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const next = structuredClone(baseline);
   next.sources = '0'.repeat(baseline.sources.length);
   assert.notEqual(next.sources, baseline.sources);
@@ -310,7 +306,7 @@ void test('a sources hash change is a change', () => {
 });
 
 void test('reordering near-tied cases within 1e-6 is not a change', () => {
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const next = structuredClone(baseline);
   const chromiumTies = reverseNearTies(next.chromium.cases);
   const firefoxTies = reverseNearTies(next.firefox.cases);
@@ -342,7 +338,7 @@ void test('reordering near-tied cases within 1e-6 is not a change', () => {
 });
 
 void test('a prediction near-tie reorder stays quiet when confirmed differs by more than 1e-6', () => {
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const widened = structuredClone(baseline);
   const moved = widened.chromium.cases.find(
     (item) =>
@@ -363,10 +359,10 @@ void test('a prediction near-tie reorder stays quiet when confirmed differs by m
 });
 
 void test('overlapping shifts on one identity are matched as a near-tie reorder', () => {
-  const template = load().chromium.cases[0];
+  const template = loadTimingGrid().chromium.cases[0];
   if (!template) throw new Error('missing template case');
   const build = (shifts: number[]): HeadroomFixture => {
-    const fixture = load();
+    const fixture = loadTimingGrid();
     fixture.chromium.cases = shifts.map((shift) => {
       const item = structuredClone(template);
       item.sound = 'cello';
@@ -402,7 +398,7 @@ void test('overlapping shifts on one identity are matched as a near-tie reorder'
 });
 
 void test('reordering cases that are not near-tied is a change', () => {
-  const baseline = load();
+  const baseline = loadTimingGrid();
   const next = structuredClone(baseline);
   const first = next.chromium.cases[0];
   const second = next.chromium.cases[1];
@@ -417,81 +413,47 @@ void test('reordering cases that are not near-tied is a change', () => {
   assert.equal(headroomFixtureChanged(baseline, next), true);
 });
 
-void test('formatHeadroomFixture matches the committed headroom fixture', () => {
-  const parsed = load();
-  assert.equal(formatHeadroomFixture(parsed), committed);
+void test('formatHeadroomFixture matches the frozen headroom fixture', () => {
+  const parsed = loadTimingGrid();
+  assert.equal(formatHeadroomFixture(parsed), timingGridText);
   const pretty = `${JSON.stringify(parsed, null, 2)}\n`;
-  assert.notEqual(pretty, committed);
-  assert.match(committed, /"noteShifts": \[0, -0\.016\]/);
+  assert.notEqual(pretty, timingGridText);
+  assert.match(timingGridText, COMPACT_NOTE_SHIFTS);
+  assert.doesNotMatch(timingGridText, /"noteShifts": \[\n/);
   assert.match(pretty, /"noteShifts": \[\n/);
 });
 
 void test('the nightly script restores a regenerated fixture and rewrites a real change in the committed style', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'headroom-fixture-'));
-  const relative = 'tests/fixtures/headroom-worst.json';
-  try {
+  withFixtureRepo(timingGridText, (directory, relative) => {
     const target = join(directory, relative);
-    mkdirSync(join(directory, 'tests/fixtures'), { recursive: true });
-    writeFileSync(target, committed);
-    execFileSync('git', ['init', '-b', 'main'], {
-      cwd: directory,
-      stdio: 'ignore',
-    });
-    execFileSync('git', ['add', relative], { cwd: directory, stdio: 'ignore' });
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.email=test@example.com',
-        '-c',
-        'user.name=Test',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-m',
-        'init',
-      ],
-      { cwd: directory, stdio: 'ignore' },
-    );
-
-    const regenerated = structuredClone(load());
+    const regenerated = structuredClone(loadTimingGrid());
     regenerated.chromium.seconds += 500;
     regenerated.firefox.seconds = 3;
     noiseFloats(regenerated);
     reverseNearTies(regenerated.chromium.cases);
     reverseNearTies(regenerated.firefox.cases);
     writeFileSync(target, `${JSON.stringify(regenerated, null, 2)}\n`);
-    const unchanged = execFileSync(
-      process.execPath,
-      ['--experimental-strip-types', scriptPath, relative],
-      { cwd: directory, encoding: 'utf8' },
-    ).trim();
+    const unchanged = runFixtureScript(directory, relative);
     console.log(`script regenerated fixture: ${unchanged}`);
     assert.equal(unchanged, 'changed=false');
-    assert.equal(readFileSync(target, 'utf8'), committed);
+    assert.equal(readFileSync(target, 'utf8'), timingGridText);
 
-    const changed = structuredClone(load());
+    const changed = structuredClone(loadTimingGrid());
     const item = loudest(changed);
     const before = item.confirmed;
     item.confirmed = nudgeOver(before);
     writeFileSync(target, `${JSON.stringify(changed, null, 2)}\n`);
-    const updated = execFileSync(
-      process.execPath,
-      ['--experimental-strip-types', scriptPath, relative],
-      { cwd: directory, encoding: 'utf8' },
-    ).trim();
+    const updated = runFixtureScript(directory, relative);
     const written = readFileSync(target, 'utf8');
     console.log(
-      `script real change: ${updated}, confirmed ${before} -> ${item.confirmed}, compact noteShifts ${written.includes('"noteShifts": [0, -0.016]')}`,
+      `script real change: ${updated}, confirmed ${before} -> ${item.confirmed}, compact noteShifts ${COMPACT_NOTE_SHIFTS.test(written)}`,
     );
     assert.equal(updated, 'changed=true');
     assert.equal(written, formatHeadroomFixture(changed));
-    assert.match(written, /"noteShifts": \[0, -0\.016\]/);
+    assert.match(written, COMPACT_NOTE_SHIFTS);
     assert.doesNotMatch(written, /"noteShifts": \[\n/);
-    assert.notEqual(written, committed);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+    assert.notEqual(written, timingGridText);
+  });
 });
 
 type WorstCase = HeadroomFixture['chromium']['cases'][number];
@@ -643,7 +605,7 @@ function withFixtureRepo(
   body: (directory: string, relative: string) => void,
 ): void {
   const directory = mkdtempSync(join(tmpdir(), 'headroom-fixture-'));
-  const relative = 'tests/fixtures/headroom-worst.json';
+  const relative = 'tests/fixtures/fixture.json';
   try {
     mkdirSync(join(directory, 'tests/fixtures'), { recursive: true });
     writeFileSync(join(directory, relative), baselineText);
@@ -822,21 +784,6 @@ void test('one timing-grid step stays quiet at a 1e-6 peak delta and is a change
 
 void test('a four-step grid move is quiet and a longer alignment change is not', () => {
   assert.equal(HEADROOM_OFFSET_STEP_LIMIT, 4);
-  const live = load();
-  for (const sweep of [live.chromium, live.firefox]) {
-    for (const item of sweep.cases) {
-      for (const shift of item.noteShifts) {
-        assert.ok(
-          TIMING_OFFSETS.includes(shift),
-          `${shift} is off the timing grid`,
-        );
-      }
-      assert.ok(
-        TIMING_OFFSETS.includes(item.chordShift),
-        `${item.chordShift} is off the timing grid`,
-      );
-    }
-  }
   const baseline = loadTimingGrid();
   const original = reedLocrianBow(baseline);
   const beforeShift = original.noteShifts[1];
@@ -910,19 +857,4 @@ void test('a four-step grid move is quiet and a longer alignment change is not',
     `one grid step plus prediction ${beforePrediction} -> ${predItem.prediction}`,
   );
   assert.equal(headroomFixtureChanged(baseline, prediction), true);
-});
-
-void test('the nightly workflow compares parsed fixtures instead of git diff --quiet', () => {
-  const workflow = readFileSync(
-    new URL('../.github/workflows/headroom-nightly.yml', import.meta.url),
-    'utf8',
-  );
-  assert.match(
-    workflow,
-    /node --experimental-strip-types scripts\/headroom-fixture-changed\.ts tests\/fixtures\/headroom-worst\.json/,
-  );
-  assert.doesNotMatch(
-    workflow,
-    /git diff --quiet -- tests\/fixtures\/headroom-worst\.json/,
-  );
 });

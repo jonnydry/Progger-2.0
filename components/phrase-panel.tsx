@@ -63,6 +63,12 @@ import {
   type PhrasePlan,
 } from '@/lib/phrase';
 import { publishPhrasePlayhead, type PhraseFretMark } from '@/lib/phrase-marks';
+import {
+  extractPhraseOptionLocks,
+  PHRASE_LOCK_KEYS,
+  phrasePlanKey,
+  samePhraseLocks,
+} from '@/lib/phrase-schema';
 import { DECK_BREAKPOINT_QUERY } from '@/lib/deck-breakpoints';
 import {
   emptyPhraseHistory,
@@ -92,18 +98,6 @@ import '@/app/phrase-deck.css';
 const EMPTY_LOCKS: PhraseLocks = {};
 
 const EMPTY_NOTES: readonly FingeredNote[] = [];
-
-function sameLocks(a: PhraseLocks, b: PhraseLocks): boolean {
-  return (
-    a.contour === b.contour &&
-    a.rhythm === b.rhythm &&
-    a.register === b.register &&
-    a.cadence === b.cadence &&
-    Boolean(a.chromatic) === Boolean(b.chromatic) &&
-    Boolean(a.pickup) === Boolean(b.pickup) &&
-    a.turnaround === b.turnaround
-  );
-}
 
 type TurnaroundOption = {
   symbol: string;
@@ -442,15 +436,7 @@ export function PhrasePanel({
   // losing cross-tab updates when another tab writes a different value.
   const rawHistoryLocks = phraseHistoryActiveLocks(cursor, onHistory, locks);
   const historyLocks: PhraseLocks = {};
-  for (const key of [
-    'contour',
-    'rhythm',
-    'register',
-    'cadence',
-    'chromatic',
-    'pickup',
-    'turnaround',
-  ] as const) {
+  for (const key of PHRASE_LOCK_KEYS) {
     const rawValue = rawHistoryLocks[key];
     if (rawValue !== undefined && rawValue !== suppressedHistory[key]) {
       (historyLocks as Record<string, unknown>)[key] = rawValue;
@@ -504,7 +490,9 @@ export function PhrasePanel({
   // A cross-tab read builds new lock objects for the same phrase. Keep
   // the previous object so playback does not see a new phrase.
   const [stableLocks, setStableLocks] = useState(generationLocks);
-  if (!sameLocks(stableLocks, generationLocks)) setStableLocks(generationLocks);
+  if (!samePhraseLocks(stableLocks, generationLocks)) {
+    setStableLocks(generationLocks);
+  }
   const activeTurnaround = useMemo(() => {
     if (bars !== 4 || !stableLocks.turnaround) return null;
     return (
@@ -893,9 +881,7 @@ export function PhrasePanel({
     const outgoingLocks: PhraseLocks = held
       ? {
           ...generationLocks,
-          ...(held.plan.chromatic ? { chromatic: true } : {}),
-          ...(held.plan.pickup ? { pickup: true } : {}),
-          ...(held.plan.turnaround ? { turnaround: held.plan.turnaround } : {}),
+          ...extractPhraseOptionLocks(held.plan),
         }
       : generationLocks;
     const outgoing = historyEntry(seed, outgoingLocks);
@@ -956,7 +942,7 @@ export function PhrasePanel({
   // The saved mark belongs to the phrase on screen. Keying it by the live
   // selection would leave "Saved ✓" lit for a queued phrase that was
   // never saved once the handoff lands.
-  const phraseKey = `${frame.scaleId}:${frame.scaleRoot}:${frame.chordSymbol}:${sounding.ok ? sounding.phrase.seed : seed}:${sounding.ok ? sounding.phrase.bars : bars}:${sounding.ok ? `${sounding.phrase.plan.contour}/${sounding.phrase.plan.rhythm}/${sounding.phrase.plan.register}/${sounding.phrase.plan.cadence}/${sounding.phrase.plan.chromatic ? 'chr' : ''}/${sounding.phrase.plan.pickup ? 'pu' : ''}/${sounding.phrase.plan.turnaround ?? ''}` : ''}`;
+  const phraseKey = `${frame.scaleId}:${frame.scaleRoot}:${frame.chordSymbol}:${sounding.ok ? sounding.phrase.seed : seed}:${sounding.ok ? sounding.phrase.bars : bars}:${sounding.ok ? phrasePlanKey(sounding.phrase.plan) : ''}`;
   const [savedFor, setSavedFor] = useState<string | null>(null);
   const [saveAnnounce, setSaveAnnounce] = useState('');
   const [announcedFor, setAnnouncedFor] = useState(phraseKey);

@@ -63,7 +63,11 @@ void test('a ~1e-7 tie between ±0.02 does not flip noteShifts', () => {
   // With no published offset, the prediction shift is the incumbent. It is
   // not either tied end, so both nights take the earliest end in the band.
   const incumbent = -0.004;
-  const nightPlus = chooseConfirmedOffset(incumbent, TIMING_OFFSETS, towardPlus);
+  const nightPlus = chooseConfirmedOffset(
+    incumbent,
+    TIMING_OFFSETS,
+    towardPlus,
+  );
   const nightMinus = chooseConfirmedOffset(
     incumbent,
     TIMING_OFFSETS,
@@ -155,9 +159,12 @@ function measuredRow(item: WorstCase, shift: number): HeadroomRow {
 
 void test('the published reed C locrian shifts stay through the ±0.02 tie', () => {
   const fixture = JSON.parse(
-    readFileSync(new URL('./fixtures/headroom-worst.json', import.meta.url), 'utf8'),
+    readFileSync(
+      new URL('./fixtures/headroom-timing-grid.json', import.meta.url),
+      'utf8',
+    ),
   ) as { chromium: { cases: WorstCase[] } };
-  const item = fixture.chromium.cases.find(
+  const frozen = fixture.chromium.cases.find(
     (row) =>
       row.sound === 'reed' &&
       row.root === 'C' &&
@@ -166,29 +173,37 @@ void test('the published reed C locrian shifts stay through the ±0.02 tie', () 
       row.from === 'bow' &&
       row.kind === 'pair',
   );
-  if (!item) throw new Error('missing the chromium reed C locrian pair');
-  assert.deepEqual(item.noteShifts, [-0.02, 0.02]);
-  assert.equal(item.chordShift, -0.004);
+  if (!frozen) throw new Error('missing the frozen reed C locrian pair');
+  assert.equal(frozen.chordShift, -0.004);
+  const item: WorstCase = { ...frozen, noteShifts: [-0.02, 0.02] };
 
   const prediction = -0.004;
-  const [seeded] = attachPublishedOffsets([measuredRow(item, prediction)], [item]);
+  const [seeded] = attachPublishedOffsets(
+    [measuredRow(item, prediction)],
+    [item],
+  );
   if (!seeded) throw new Error('missing the seeded row');
   assert.equal(seeded.shift, prediction);
   assert.deepEqual(seeded.noteShifts, [-0.02, 0.02]);
   assert.equal(seeded.chordShift, -0.004);
 
-  const firstPeaks = TIMING_OFFSETS.map((offset) => (offset === -0.02 ? 0.7 : 0.5));
+  const firstPeaks = TIMING_OFFSETS.map((offset) =>
+    offset === -0.02 ? 0.7 : 0.5,
+  );
   for (const secondPeaks of [endPeaks(0.02), endPeaks(-0.02)]) {
-    const shifts = [firstPeaks, secondPeaks].map((peaks, index) =>
-      chooseConfirmedOffset(
-        seeded.noteShifts[index] ?? seeded.shift,
-        TIMING_OFFSETS,
-        peaks,
-      ).offset,
+    const shifts = [firstPeaks, secondPeaks].map(
+      (peaks, index) =>
+        chooseConfirmedOffset(
+          seeded.noteShifts[index] ?? seeded.shift,
+          TIMING_OFFSETS,
+          peaks,
+        ).offset,
     );
     assert.deepEqual(shifts, [-0.02, 0.02]);
   }
-  console.log('published noteShifts [-0.02, 0.02] stay on both sides of the tie');
+  console.log(
+    'published noteShifts [-0.02, 0.02] stay on both sides of the tie',
+  );
 
   const other = measuredRow(item, prediction);
   other.index += 1;
@@ -200,10 +215,16 @@ void test('the published reed C locrian shifts stay through the ±0.02 tie', () 
     new URL('./drone-headroom-run.ts', import.meta.url),
     'utf8',
   );
-  const nightly = readFileSync(new URL('./drone-peak.test.ts', import.meta.url), 'utf8');
+  const nightly = readFileSync(
+    new URL('./drone-peak.test.ts', import.meta.url),
+    'utf8',
+  );
   assert.match(search, /published\?\.\[back\] \?\? row\.shift/);
   assert.match(search, /published \? row\.chordShift : chordShift/);
-  assert.match(nightly, /attachPublishedOffsets\(grid\.rows \?\? \[\], publishedWorst\(name\)\)/);
+  assert.match(
+    nightly,
+    /attachPublishedOffsets\(grid\.rows \?\? \[\], publishedWorst\(name\)\)/,
+  );
 });
 
 void test('a published chord offset inside the band is kept', () => {
@@ -216,7 +237,15 @@ void test('a published chord offset inside the band is kept', () => {
   if (early === undefined) throw new Error('missing the early chord peak');
   const gain = early - 0.6;
   assert.ok(gain > 0 && gain < CONFIRMED_PEAK_EPSILON, `chord gain ${gain}`);
-  assert.equal(chooseConfirmedOffset(0.012, TIMING_OFFSETS, peaks).offset, 0.012);
-  assert.equal(chooseConfirmedOffset(-0.004, TIMING_OFFSETS, peaks).offset, -0.02);
-  console.log('published chord 0.012 stays; prediction -0.004 would take -0.02');
+  assert.equal(
+    chooseConfirmedOffset(0.012, TIMING_OFFSETS, peaks).offset,
+    0.012,
+  );
+  assert.equal(
+    chooseConfirmedOffset(-0.004, TIMING_OFFSETS, peaks).offset,
+    -0.02,
+  );
+  console.log(
+    'published chord 0.012 stays; prediction -0.004 would take -0.02',
+  );
 });

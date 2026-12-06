@@ -3,14 +3,20 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const workflowDir = new URL('../.github/workflows/', import.meta.url);
-const workflow = readFileSync(new URL('headroom-nightly.yml', workflowDir), 'utf8');
+const workflow = readFileSync(
+  new URL('headroom-nightly.yml', workflowDir),
+  'utf8',
+);
 const ci = readFileSync(new URL('ci.yml', workflowDir), 'utf8');
 
 void test('the nightly sweep opens a bot pull request and does not push main', () => {
   assert.match(workflow, /^  schedule:$/m);
   assert.match(workflow, /^  workflow_dispatch:$/m);
   assert.doesNotMatch(workflow, /^  pull_request:$/m);
-  assert.match(workflow, /^concurrency:\n  group: headroom-worst\n  cancel-in-progress: false\n/m);
+  assert.match(
+    workflow,
+    /^concurrency:\n  group: headroom-worst\n  cancel-in-progress: false\n/m,
+  );
   assert.match(workflow, /^permissions:\n  contents: read\n/m);
   assert.doesNotMatch(workflow, /^permissions:\n  contents: write/m);
   assert.doesNotMatch(workflow, /actions: write/);
@@ -62,7 +68,10 @@ void test('the nightly sweep opens a bot pull request and does not push main', (
     workflow,
     /git push --force origin "HEAD:refs\/heads\/bot\/headroom-worst"/,
   );
-  assert.match(workflow, /gh pr list --head "bot\/headroom-worst" --base main --state open/);
+  assert.match(
+    workflow,
+    /gh pr list --head "bot\/headroom-worst" --base main --state open/,
+  );
   assert.match(workflow, /gh pr edit "\$number" --body "\$body"/);
   assert.match(workflow, /gh pr create \\\n\s+--base main/m);
   assert.match(workflow, /--head "bot\/headroom-worst"/);
@@ -77,7 +86,9 @@ void test('only the nightly workflow can open pull requests', () => {
   assert.match(ci, /^permissions:\n  contents: read\n/m);
   assert.doesNotMatch(ci, /pull-requests:/);
   assert.doesNotMatch(ci, /contents: write/);
-  const files = readdirSync(workflowDir).filter((name) => name.endsWith('.yml'));
+  const files = readdirSync(workflowDir).filter((name) =>
+    name.endsWith('.yml'),
+  );
   assert.ok(files.includes('ci.yml'));
   assert.ok(files.includes('headroom-nightly.yml'));
   for (const name of files) {
@@ -91,4 +102,15 @@ void test('only the nightly workflow can open pull requests', () => {
     assert.doesNotMatch(text, /HEADROOM_PR_TOKEN/, name);
     assert.doesNotMatch(text, /gh pr create/, name);
   }
+});
+
+void test('the nightly workflow compares parsed fixtures instead of git diff --quiet', () => {
+  assert.match(
+    workflow,
+    /node --experimental-strip-types scripts\/headroom-fixture-changed\.ts tests\/fixtures\/headroom-worst\.json/,
+  );
+  assert.doesNotMatch(
+    workflow,
+    /git diff --quiet -- tests\/fixtures\/headroom-worst\.json/,
+  );
 });
