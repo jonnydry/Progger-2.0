@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
+import { gotoApp, openPhrases, reloadApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 
@@ -59,38 +60,6 @@ function stashPhrase(index: number) {
   };
 }
 
-async function openPhrases(page: Page) {
-  const button = page.locator('.phrase-open');
-  const panel = page.locator('.phrase-panel');
-  await button.waitFor();
-  // The server-rendered button accepts clicks before React has attached
-  // its handler. `networkidle` does not wait for that, so after a reload
-  // the click can be lost while the machine is busy and the panel never
-  // opens. React records props on the node when that handler is attached.
-  await page.waitForFunction(() => {
-    const node = document.querySelector('.phrase-open');
-    if (!node) return false;
-    return Object.keys(node).some((key) => key.startsWith('__reactProps'));
-  });
-  await button.click();
-  try {
-    await panel.waitFor({ state: 'visible' });
-  } catch (error) {
-    // Still collapsed: the click missed the handler. A second click is
-    // safe only while the panel has not started opening.
-    if ((await button.getAttribute('aria-expanded')) === 'true') throw error;
-    await button.click();
-    await panel.waitFor({ state: 'visible' });
-  }
-  await page.getByRole('button', { name: 'Save to stash' }).waitFor();
-  await page.waitForFunction(() => {
-    const button = [...document.querySelectorAll('button')].find((node) =>
-      node.textContent?.includes('Save to stash'),
-    );
-    return button instanceof HTMLButtonElement && !button.disabled;
-  });
-}
-
 async function watchAnnouncements(page: Page) {
   await page.evaluate(() => {
     const view = window as Window & { __saveAnnouncements?: string[] };
@@ -129,8 +98,8 @@ void test(
       viewport: { width: 1280, height: 900 },
     });
     try {
-      await page.goto(server.origin, { waitUntil: 'networkidle' });
-      await openPhrases(page);
+      await gotoApp(page, server.origin);
+      await openPhrases(page, { waitForSave: true });
       await watchAnnouncements(page);
       await page.getByRole('button', { name: 'Save to stash' }).click();
       await page.getByRole('button', { name: 'Saved ✓' }).waitFor();
@@ -178,7 +147,7 @@ void test(
       viewport: { width: 1280, height: 900 },
     });
     try {
-      await page.goto(server.origin, { waitUntil: 'domcontentloaded' });
+      await gotoApp(page, server.origin);
       const full = JSON.stringify({
         version: 1,
         items: Array.from({ length: 80 }, (_, index) => stashPhrase(index)),
@@ -187,8 +156,8 @@ void test(
         TRAY_KEY,
         full,
       ] as const);
-      await page.reload({ waitUntil: 'networkidle' });
-      await openPhrases(page);
+      await reloadApp(page);
+      await openPhrases(page, { waitForSave: true });
       await page.getByRole('button', { name: 'Save to stash' }).click();
       await page.getByRole('button', { name: 'Saved ✓' }).waitFor();
       const notice = await page.locator('#phrase-seed-help').innerText();
@@ -215,8 +184,8 @@ void test(
       viewport: { width: 1280, height: 900 },
     });
     try {
-      await page.goto(server.origin, { waitUntil: 'networkidle' });
-      await openPhrases(page);
+      await gotoApp(page, server.origin);
+      await openPhrases(page, { waitForSave: true });
       await page.evaluate((key) => {
         const storage = window.localStorage;
         const original = storage.setItem.bind(storage);
@@ -258,24 +227,12 @@ void test(
       viewport: { width: 1280, height: 900 },
     });
     try {
-      await page.goto(server.origin, { waitUntil: 'networkidle' });
+      await gotoApp(page, server.origin);
       await page.locator('#drone-toggle').waitFor();
       for (const [label, hint] of [
         ['F♯', 'Sustained F♯ under your playing'],
         ['B♭', 'Sustained B♭ under your playing'],
       ] as const) {
-        // The server-rendered trigger accepts the click before React
-        // attaches its open handler. networkidle and #drone-toggle do not
-        // wait for that, so on a busy runner the click is lost and no
-        // option appears. React records props on the node once that
-        // handler is attached.
-        await page.waitForFunction(() => {
-          const node = document.getElementById('explore-root');
-          if (!node) return false;
-          return Object.keys(node).some((key) =>
-            key.startsWith('__reactProps'),
-          );
-        });
         await page.locator('#explore-root').click();
         await page.getByRole('option', { name: label, exact: true }).click();
         await page.locator('.drone-legend-hint', { hasText: hint }).waitFor();

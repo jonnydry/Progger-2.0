@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Page } from 'playwright';
 import { DRONE_POPOVER_MARGIN_PX } from '../lib/drone-controls.ts';
+import { gotoApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 
@@ -30,23 +31,17 @@ function menuOpenInPage() {
 
 async function menuIsOpen(page: Page) {
   return page
-    .waitForFunction(
-      menuOpenInPage,
-      null,
-      { timeout: 1_000 },
-    )
+    .waitForFunction(menuOpenInPage, null, { timeout: 1_000 })
     .then(() => true)
     .catch(() => false);
 }
 
 async function openMenu(page: Page) {
   const trigger = page.locator('#drone-volume-trigger');
-  for (let attempt = 0; attempt < 8; attempt += 1) {
-    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
-      await trigger.click({ timeout: 5_000 });
-    }
-    if (await menuIsOpen(page)) return;
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click({ timeout: 5_000 });
   }
+  if (await menuIsOpen(page)) return;
   const detail = await page.evaluate(() => {
     const pop = document.querySelector('#drone-volume-popover');
     const trigger = document.querySelector('#drone-volume-trigger');
@@ -110,7 +105,7 @@ void test(
       viewport: { width: 390, height: 780 },
       deviceScaleFactor: 1,
     });
-    await page.goto(`${server.origin}/`, { waitUntil: 'domcontentloaded' });
+    await gotoApp(page, `${server.origin}/`);
     await page.waitForSelector('#drone-volume-trigger');
     await page.locator('#drone-volume-trigger').scrollIntoViewIfNeeded();
     await clearOfHeader(page);

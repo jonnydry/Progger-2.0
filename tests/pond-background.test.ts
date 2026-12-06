@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser, Page } from 'playwright';
+import { gotoApp, reloadApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 
@@ -117,7 +118,7 @@ void test(
     });
     for (const theme of ['night', 'day'] as const) {
       for (const scene of ['pond', 'tidepool', 'twilight'] as const) {
-        await page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' });
+        await gotoApp(page, `${origin}/`);
         await page.evaluate(
           ({ theme, scene }) => {
             localStorage.setItem('progger.theme.v1', theme);
@@ -125,7 +126,7 @@ void test(
           },
           { theme, scene },
         );
-        await page.reload({ waitUntil: 'domcontentloaded' });
+        await reloadApp(page);
         await page.waitForSelector('.explorer-panel .underwater-scene');
         for (const viewport of VIEWPORTS) {
           if (scene !== 'pond' && viewport.width !== 820) continue;

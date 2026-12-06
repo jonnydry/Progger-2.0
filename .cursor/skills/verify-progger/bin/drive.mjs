@@ -19,11 +19,21 @@ async function shot(page, dir, name) {
   await page.screenshot({ path: resolve(dir, name), fullPage: true });
 }
 
+async function waitForHydrated(page) {
+  await page.waitForFunction(
+    () => document.documentElement.dataset.hydrated === 'true',
+  );
+}
+
 async function openApp(page, origin, hash = '') {
-  // networkidle waits until the client bundle has hydrated. A click on the
-  // server HTML before that does not open a menu.
   await page.goto(`${origin}/${hash}`, { waitUntil: 'networkidle' });
+  await waitForHydrated(page);
   await page.getByRole('link', { name: 'Explore' }).waitFor();
+}
+
+async function reloadApp(page) {
+  await reloadApp(page);
+  await waitForHydrated(page);
 }
 
 async function chooseRoot(page, note) {
@@ -115,7 +125,7 @@ async function driveExplore(page, origin, dir) {
   );
   await shot(page, dir, '01-a-dorian.png');
 
-  await page.goto(`${origin}/#match`, { waitUntil: 'networkidle' });
+  await openApp(page, origin, '#match');
   await page.getByRole('heading', { name: 'Match your chords' }).waitFor();
   await explore.click();
   await page.getByRole('heading', { name: 'A Dorian guitar reference' }).waitFor();
@@ -124,7 +134,7 @@ async function driveExplore(page, origin, dir) {
     'Explore link did not return from Match',
   );
 
-  await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+  await openApp(page, origin);
   await page.getByRole('heading', { name: 'A Dorian guitar reference' }).waitFor();
 
   await chooseRoot(page, 'F♯');
@@ -233,7 +243,7 @@ async function drivePhrases(page, origin, dir) {
   await shot(page, dir, '04-stash.png');
   await writeFile(resolve(dir, '04-stash.aria.txt'), await dialog.ariaSnapshot());
 
-  await page.reload({ waitUntil: 'networkidle' });
+  await reloadApp(page);
   await page.getByRole('button', { name: /^Stash/ }).click();
   await dialog.waitFor();
   const reloaded = flat(await dialog.innerText());
@@ -362,7 +372,7 @@ async function driveStash(page, origin, dir) {
   check(restored.includes('starts on low E at fret 5'), restored);
   await shot(page, dir, '03-reopened.png');
 
-  await page.reload({ waitUntil: 'networkidle' });
+  await reloadApp(page);
   await page.getByRole('button', { name: /^Stash/ }).click();
   await dialog.waitFor();
   const reloaded = flat(await dialog.innerText());

@@ -1,35 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser, Page } from 'playwright';
+import { gotoApp, openPhrases } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
-
-async function openPhrases(page: Page) {
-  const button = page.locator('.phrase-open');
-  await button.waitFor();
-  // The server-rendered button accepts a click before React attaches its
-  // handler, so wait for React before clicking.
-  await page.waitForFunction(() => {
-    const node = document.querySelector('.phrase-open');
-    if (!node) return false;
-    return Object.keys(node).some((key) => key.startsWith('__reactProps'));
-  });
-  await button.click();
-  try {
-    await page.locator('.phrase-panel').waitFor({ state: 'visible' });
-  } catch (error) {
-    if ((await button.getAttribute('aria-expanded')) === 'true') throw error;
-    await button.click();
-    await page.locator('.phrase-panel').waitFor({ state: 'visible' });
-  }
-  await page.locator('.phrase-action', { hasText: 'Play' }).waitFor();
-  for (const selector of ['.deck-build', '.deck-feel']) {
-    const fold = page.locator(selector);
-    if ((await fold.getAttribute('open')) === null) {
-      await fold.locator('> summary').click();
-    }
-  }
-}
 
 type StaffSample = {
   head: string | null;
@@ -89,8 +63,8 @@ void test('the staff playhead follows the sounding note into a new 4-bar staff',
     page = await browser.newPage({
       viewport: { width: 1280, height: 900 },
     });
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await gotoApp(page, server.origin);
+    await openPhrases(page, { openFolds: true });
     await page
       .locator('button[aria-pressed="true"]', { hasText: '2 bars' })
       .waitFor();

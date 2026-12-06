@@ -4,40 +4,9 @@ import type { Page } from 'playwright';
 import { PHRASE_HISTORY_KEY } from '../lib/phrase-history.ts';
 import { RHYTHM_LABEL, type RhythmId } from '../lib/phrase.ts';
 import { TRAY_KEY } from '../lib/tray.ts';
+import { gotoApp, openPhrases, reloadApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
-
-async function openPhraseFolds(page: Page) {
-  for (const selector of ['.deck-build', '.deck-feel']) {
-    const fold = page.locator(selector);
-    if ((await fold.getAttribute('open')) === null) {
-      await fold.locator('> summary').click();
-    }
-  }
-}
-
-async function openPhrases(page: Page) {
-  const button = page.locator('.phrase-open');
-  await button.waitFor();
-  // The server-rendered button accepts a click before React attaches its
-  // handler. networkidle does not wait for that, so on a busy runner the
-  // click is lost and .phrase-panel never appears.
-  await page.waitForFunction(() => {
-    const node = document.querySelector('.phrase-open');
-    if (!node) return false;
-    return Object.keys(node).some((key) => key.startsWith('__reactProps'));
-  });
-  await button.click();
-  try {
-    await page.locator('.phrase-panel').waitFor({ state: 'visible' });
-  } catch (error) {
-    if ((await button.getAttribute('aria-expanded')) === 'true') throw error;
-    await button.click();
-    await page.locator('.phrase-panel').waitFor({ state: 'visible' });
-  }
-  await page.locator('.phrase-action', { hasText: 'Play' }).waitFor();
-  await openPhraseFolds(page);
-}
 
 async function seedOf(page: Page) {
   return page.locator('.phrase-seed input').inputValue();
@@ -220,12 +189,12 @@ function phraseChangeCalls(page: Page) {
 
 async function freshPhrases(page: Page, origin: string, width: number) {
   await page.setViewportSize({ width, height: 800 });
-  await page.goto(origin, { waitUntil: 'networkidle' });
+  await gotoApp(page, origin);
   await page.evaluate(
     (key) => localStorage.removeItem(key),
     PHRASE_HISTORY_KEY,
   );
-  await openPhrases(page);
+  await openPhrases(page, { openFolds: true });
 }
 
 function boxWithin(pageWidth: number) {
@@ -295,8 +264,8 @@ void test('back and forward restore the last phrases on a phone width', async (t
       'Previous phrase',
     );
 
-    await page.reload({ waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await reloadApp(page);
+    await openPhrases(page, { openFolds: true });
     assert.equal(await seedOf(page), second);
     assert.equal(
       await page.getByRole('button', { name: 'Previous phrase' }).isDisabled(),
@@ -309,8 +278,8 @@ void test('back and forward restore the last phrases on a phone width', async (t
       (key) => localStorage.setItem(key, '{'),
       PHRASE_HISTORY_KEY,
     );
-    await page.reload({ waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await reloadApp(page);
+    await openPhrases(page, { openFolds: true });
     assert.equal(
       await page.getByRole('button', { name: 'Previous phrase' }).isDisabled(),
       true,
@@ -437,7 +406,7 @@ void test('back restores the key, scale, chord, and notes together', async (t) =
     viewport: { width: 1280, height: 900 },
   });
   try {
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
+    await gotoApp(page, server.origin);
     await page.evaluate(
       ([historyKey, trayKey]) => {
         localStorage.removeItem(historyKey);
@@ -445,7 +414,7 @@ void test('back restores the key, scale, chord, and notes together', async (t) =
       },
       [PHRASE_HISTORY_KEY, TRAY_KEY],
     );
-    await openPhrases(page);
+    await openPhrases(page, { openFolds: true });
     await page.getByRole('button', { name: '4 bars' }).click();
     await chooseRoot(page, 'E');
     await chooseSearch(page, 'Search scale / mode', 'mixo', 'Mixolydian');
@@ -580,12 +549,12 @@ void test('a reload in another key steps back to the last saved phrase', async (
     viewport: { width: 1280, height: 900 },
   });
   try {
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
+    await gotoApp(page, server.origin);
     await page.evaluate(
       (key) => localStorage.removeItem(key),
       PHRASE_HISTORY_KEY,
     );
-    await openPhrases(page);
+    await openPhrases(page, { openFolds: true });
     await page.getByRole('button', { name: '4 bars' }).click();
     await chooseRoot(page, 'E');
     await chooseSearch(page, 'Search scale / mode', 'mixo', 'Mixolydian');
@@ -596,8 +565,8 @@ void test('a reload in another key steps back to the last saved phrase', async (
       (key) => localStorage.getItem(key),
       PHRASE_HISTORY_KEY,
     );
-    await page.reload({ waitUntil: 'networkidle' });
-    await openPhrases(page);
+    await reloadApp(page);
+    await openPhrases(page, { openFolds: true });
     assert.notEqual(await seedOf(page), savedSeed);
     assert.match(await page.locator('#explore-root').innerText(), /A/);
     assert.equal(
@@ -636,7 +605,7 @@ void test('a stashed phrase from another key survives new and back', async (t) =
     viewport: { width: 1280, height: 900 },
   });
   try {
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
+    await gotoApp(page, server.origin);
     await page.evaluate(
       ([historyKey, trayKey]) => {
         localStorage.removeItem(historyKey);
@@ -646,7 +615,7 @@ void test('a stashed phrase from another key survives new and back', async (t) =
     );
     await chooseRoot(page, 'E');
     await chooseSearch(page, 'Search scale / mode', 'mixo', 'Mixolydian');
-    await openPhrases(page);
+    await openPhrases(page, { openFolds: true });
     await page.getByRole('button', { name: '4 bars' }).click();
     await page.getByRole('button', { name: 'Save to stash' }).click();
     await page.getByRole('button', { name: 'Saved ✓' }).waitFor();
@@ -695,7 +664,7 @@ void test('back restores a phrase saved on the chords tab', async (t) => {
     viewport: { width: 1280, height: 900 },
   });
   try {
-    await page.goto(server.origin, { waitUntil: 'networkidle' });
+    await gotoApp(page, server.origin);
     await page.evaluate(
       ([historyKey, trayKey]) => {
         localStorage.removeItem(historyKey);
@@ -703,7 +672,7 @@ void test('back restores a phrase saved on the chords tab', async (t) => {
       },
       [PHRASE_HISTORY_KEY, TRAY_KEY],
     );
-    await openPhrases(page);
+    await openPhrases(page, { openFolds: true });
     await page.getByRole('button', { name: '4 bars' }).click();
     await page.getByRole('button', { name: 'Chords' }).click();
     await chooseRoot(page, 'C');
