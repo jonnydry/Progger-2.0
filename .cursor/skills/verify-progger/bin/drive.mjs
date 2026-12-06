@@ -32,7 +32,7 @@ async function openApp(page, origin, hash = '') {
 }
 
 async function reloadApp(page) {
-  await reloadApp(page);
+  await page.reload({ waitUntil: 'networkidle' });
   await waitForHydrated(page);
 }
 
