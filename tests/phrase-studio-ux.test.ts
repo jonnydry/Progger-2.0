@@ -461,8 +461,27 @@ void test(
         state: 'visible',
       });
       // Explicitly jump to Open so range[0] === 0 deterministically regardless of random phrase median fret.
-      await page.getByRole('combobox', { name: 'Jump to fret' }).click();
-      await page.getByRole('option', { name: 'Open', exact: true }).click();
+      // A closed menu still exposes a zero-size Open option. On a busy runner the
+      // combobox click does not leave the menu open, so wait until that option has a box.
+      const jump = page.getByRole('combobox', { name: 'Jump to fret' });
+      const openOption = page.getByRole('option', { name: 'Open', exact: true });
+      let jumpError: unknown;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          await jump.scrollIntoViewIfNeeded();
+          if ((await jump.getAttribute('aria-expanded')) !== 'true') {
+            await jump.click();
+          }
+          await openOption.waitFor({ state: 'visible', timeout: 2_000 });
+          await openOption.click();
+          jumpError = undefined;
+          break;
+        } catch (error) {
+          jumpError = error;
+          await page.keyboard.press('Escape').catch(() => {});
+        }
+      }
+      if (jumpError) throw jumpError;
       await page.waitForTimeout(80);
       const neckOpenWording = await page.evaluate(() => ({
         rangeLabel:
