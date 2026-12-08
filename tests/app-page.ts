@@ -1,4 +1,4 @@
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 
 /**
  * Wait until the client root (`app/page.tsx`) has hydrated and attached event
@@ -60,4 +60,53 @@ export async function openPhrases(
       return saveButton instanceof HTMLButtonElement && !saveButton.disabled;
     });
   }
+}
+
+/**
+ * Open a MusicSelect combobox, wait for its option to become visible, choose
+ * it, and wait for the popup option to hide. Waits on real DOM/ARIA readiness
+ * signals with no retry loop.
+ */
+export async function selectOption(
+  trigger: Locator,
+  option: Locator,
+  options?: { timeout?: number },
+): Promise<void> {
+  const timeout = options?.timeout;
+  await trigger.waitFor({ state: 'visible', timeout });
+  await trigger.scrollIntoViewIfNeeded({ timeout });
+  if ((await trigger.getAttribute('aria-expanded', { timeout })) !== 'true') {
+    await trigger.click({ timeout });
+  }
+  await option.waitFor({ state: 'visible', timeout });
+  await option.click({ timeout });
+  await option.waitFor({ state: 'hidden', timeout });
+}
+
+/**
+ * Open a searchable MusicSelect combobox, filter by query, select the matching
+ * option, and wait for the search input to hide.
+ */
+export async function searchOption(
+  trigger: Locator,
+  input: Locator,
+  query: string,
+  option: Locator,
+  options?: { timeout?: number },
+): Promise<string> {
+  const timeout = options?.timeout;
+  await trigger.waitFor({ state: 'visible', timeout });
+  await trigger.scrollIntoViewIfNeeded({ timeout });
+  if ((await trigger.getAttribute('aria-expanded', { timeout })) !== 'true') {
+    await trigger.click({ timeout });
+  }
+  await input.waitFor({ state: 'visible', timeout });
+  await input.fill(query, { timeout });
+  await option.waitFor({ state: 'visible', timeout });
+  const label = (
+    await option.locator('span').first().innerText({ timeout })
+  ).trim();
+  await option.click({ timeout });
+  await input.waitFor({ state: 'hidden', timeout });
+  return label;
 }

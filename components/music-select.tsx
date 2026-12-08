@@ -82,6 +82,7 @@ function MusicMenu({
 }: MusicSelectProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     // Workspace views remain mounted. Portals close when a route hides them.
@@ -102,6 +103,19 @@ function MusicMenu({
     // runs its return-focus cleanup in a microtask; it must not redirect focus
     // into main after the wrapper has already focused that replacement.
     if (!trigger.current?.isConnected) return false;
+    // Base UI treats a function finalFocus as an explicit focus override,
+    // bypassing FloatingFocusManager's check that focus has not already moved
+    // elsewhere. During a popup's exit animation, clicking another control or
+    // opening another menu moves focus away; stealing it back blurs that
+    // control and closes the newly opened menu via focusOut.
+    const active = document.activeElement;
+    const focusStillHere =
+      active === null ||
+      active === document.body ||
+      active === document.documentElement ||
+      trigger.current.contains(active) ||
+      Boolean(popup.current?.contains(active));
+    if (!focusStillHere) return false;
     return trigger.current.getClientRects().length
       ? true
       : (document.getElementById('main-content') ?? false);
@@ -147,6 +161,7 @@ function MusicMenu({
             className="music-search-positioner"
           >
             <Combobox.Popup
+              ref={popup}
               className="music-search-popup"
               finalFocus={finalFocus}
             >
@@ -225,6 +240,7 @@ function MusicMenu({
         <SelectValue>{selected?.label ?? placeholder}</SelectValue>
       </SelectTrigger>
       <SelectContent
+        ref={popup}
         className="music-select-popup"
         align="start"
         alignItemWithTrigger={false}
