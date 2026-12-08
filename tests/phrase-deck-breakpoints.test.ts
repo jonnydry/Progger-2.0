@@ -264,7 +264,23 @@ void test('look polish: lead specificity, reserved pins header, no dead deck cod
     'seed autofocus still asks the phone width, once, in the gesture',
   );
   assert.match(panel, /aria-describedby="phrase-seed-note"/);
-  assert.match(panel, /id="phrase-seed-note"/);
+  const seedNoteTag = panel.match(/<span\b[^>]*\bid="phrase-seed-note"[^>]*>/);
+  assert.ok(seedNoteTag, 'seed field keeps its static #phrase-seed-note element');
+  assert.match(
+    seedNoteTag[0],
+    /\bhidden\b/,
+    '#phrase-seed-note is hidden so browse mode does not read the idle hint twice',
+  );
+  assert.doesNotMatch(
+    seedNoteTag[0],
+    /\bsr-only\b/,
+    '#phrase-seed-note should not use sr-only (which adds a second browse-mode node)',
+  );
+  assert.equal(
+    (panel.match(/Same seed replays this phrase\./g) ?? []).length,
+    1,
+    'seed replay hint has one source of truth shared by status and aria-describedby',
+  );
   assert.equal(
     panel.includes('aria-describedby="phrase-seed-help"'),
     false,
@@ -615,6 +631,12 @@ void test('PhrasePanel renders accessible note list without buttons when dots="h
     );
     assert.ok(shownHtml.includes('>0</button>'));
     assert.ok(shownHtml.includes('>7</button>'));
+    assert.ok(
+      shownHtml.includes(
+        '<span id="phrase-seed-note" hidden="">Same seed replays this phrase.</span>',
+      ),
+      'SSR markup renders #phrase-seed-note hidden for aria-describedby',
+    );
   } finally {
     rmSync(outfile, { force: true });
   }

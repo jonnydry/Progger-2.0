@@ -99,6 +99,8 @@ const EMPTY_LOCKS: PhraseLocks = {};
 
 const EMPTY_NOTES: readonly FingeredNote[] = [];
 
+const SEED_REPLAY_HINT = 'Same seed replays this phrase.';
+
 type TurnaroundOption = {
   symbol: string;
   notes: readonly Note[];
@@ -1505,7 +1507,7 @@ export function PhrasePanel({
                         ? loop
                           ? 'Looping this phrase.'
                           : 'Playing this phrase.'
-                        : 'Same seed replays this phrase.'}
+                        : SEED_REPLAY_HINT}
             </p>
             <span className="deck-reel deck-reel-right" aria-hidden="true" />
           </div>
@@ -1622,9 +1624,11 @@ export function PhrasePanel({
               <div className="deck-seed-fields">
                 {/* Static help for the seed field. The status line in the
                     tape window changes with playback, so it cannot double
-                    as this input's description. */}
-                <span id="phrase-seed-note" className="sr-only">
-                  Same seed replays this phrase.
+                    as this input's description. Keep it hidden so browse mode
+                    does not announce the idle copy twice; aria-describedby
+                    still resolves hidden targets per AccName 1.2. */}
+                <span id="phrase-seed-note" hidden>
+                  {SEED_REPLAY_HINT}
                 </span>
                 <label className="phrase-seed deck-counter" htmlFor="phrase-seed">
                   <span className="sr-only">Seed</span>
