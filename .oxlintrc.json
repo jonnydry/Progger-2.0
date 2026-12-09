@@ -59,6 +59,7 @@
     "typescript/no-unsafe-function-type": "error",
     "progger/no-react-internals": "error",
     "progger/hydrated-app-navigation": "error",
+    "progger/no-action-retry-loop": "error",
     "progger-headroom/no-live-headroom-fixture": "error"
   },
   "overrides": [

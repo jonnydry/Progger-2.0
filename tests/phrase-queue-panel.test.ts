@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { TRAY_KEY } from '../lib/tray.ts';
-import { gotoApp, openPhrases } from './app-page.ts';
+import {
+  gotoApp,
+  openPhrases,
+  searchOption,
+  selectOption,
+} from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
 
@@ -235,25 +240,12 @@ async function controlShows(page: Page, id: string, expected: string) {
 }
 
 async function chooseRoot(page: Page, name: string) {
-  const trigger = page.locator('#explore-root');
-  const option = page.getByRole('option', { name, exact: true });
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    try {
-      await trigger.waitFor({ state: 'visible', timeout: menuStepMs });
-      await trigger.scrollIntoViewIfNeeded();
-      await trigger.click({ timeout: menuStepMs });
-      await option.waitFor({ state: 'visible', timeout: menuStepMs });
-      await option.click({ timeout: menuStepMs });
-      await option.waitFor({ state: 'hidden', timeout: menuStepMs });
-      await controlShows(page, 'explore-root', name);
-      return;
-    } catch (error) {
-      lastError = error;
-      await page.keyboard.press('Escape').catch(() => {});
-    }
-  }
-  throw lastError;
+  await selectOption(
+    page.locator('#explore-root'),
+    page.getByRole('option', { name, exact: true }),
+    { timeout: menuStepMs },
+  );
+  await controlShows(page, 'explore-root', name);
 }
 
 /**
@@ -355,34 +347,17 @@ async function chooseSearch(
   query: string,
   optionName: string | RegExp,
 ) {
-  const trigger = page.locator('#explore-type');
-  const input = page.getByRole('combobox', { name: searchLabel });
-  const option = page.getByRole('option', {
-    name: optionName,
-    exact: typeof optionName === 'string',
-  });
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    try {
-      await trigger.waitFor({ state: 'visible', timeout: menuStepMs });
-      await trigger.scrollIntoViewIfNeeded();
-      if (!(await input.isVisible())) {
-        await trigger.click({ timeout: menuStepMs });
-      }
-      await input.waitFor({ state: 'visible', timeout: menuStepMs });
-      await input.fill(query, { timeout: menuStepMs });
-      await option.waitFor({ state: 'visible', timeout: menuStepMs });
-      const label = (await option.locator('span').first().innerText()).trim();
-      await option.click({ timeout: menuStepMs });
-      await input.waitFor({ state: 'hidden', timeout: menuStepMs });
-      await controlShows(page, 'explore-type', label);
-      return;
-    } catch (error) {
-      lastError = error;
-      await page.keyboard.press('Escape').catch(() => {});
-    }
-  }
-  throw lastError;
+  const label = await searchOption(
+    page.locator('#explore-type'),
+    page.getByRole('combobox', { name: searchLabel }),
+    query,
+    page.getByRole('option', {
+      name: optionName,
+      exact: typeof optionName === 'string',
+    }),
+    { timeout: menuStepMs },
+  );
+  await controlShows(page, 'explore-type', label);
 }
 
 /**

@@ -26,6 +26,7 @@ function lintFixture(relativePath: string, code: string) {
         rules: {
           'progger/no-react-internals': 'error',
           'progger/hydrated-app-navigation': 'error',
+          'progger/no-action-retry-loop': 'error',
         },
       }),
     );
@@ -139,4 +140,124 @@ void test('progger/no-react-internals flags string, regex, template, and member 
   assert.notEqual(result.status, 0);
   assert.match(result.output, /progger\(no-react-internals\)/);
   assert.match(result.output, /waitForHydrated\/gotoApp/);
+});
+
+void test('progger/no-action-retry-loop flags ad-hoc try/catch, .catch(), and 2-arg .then() retry loops in browser tests', () => {
+  const tryCatchLoop = lintFixture(
+    'tests/retry-loop.test.ts',
+    [
+      "import { gotoApp } from './app-page.ts';",
+      'export async function run(page: { getByRole: (...args: unknown[]) => any; keyboard: { press: (k: string) => Promise<void> } }) {',
+      '  void gotoApp;',
+      "  const jump = page.getByRole('combobox', { name: 'Jump to fret' });",
+      "  const openOption = page.getByRole('option', { name: 'Open', exact: true });",
+      '  for (let attempt = 0; attempt < 4; attempt += 1) {',
+      '    try {',
+      '      await jump.scrollIntoViewIfNeeded();',
+      '      await jump.click();',
+      "      await openOption.waitFor({ state: 'visible', timeout: 2000 });",
+      '      await openOption.click();',
+      '      break;',
+      '    } catch {',
+      "      await page.keyboard.press('Escape').catch(() => {});",
+      '    }',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  assert.notEqual(tryCatchLoop.status, 0);
+  assert.match(tryCatchLoop.output, /progger\(no-action-retry-loop\)/);
+  assert.match(tryCatchLoop.output, /selectOption\/searchOption/);
+
+  const promiseCatchLoop = lintFixture(
+    'tests/retry-catch.test.ts',
+    [
+      "import type { Page } from 'playwright';",
+      'export async function run(_page: Page, button: { click: () => Promise<void> }) {',
+      '  let tries = 0;',
+      '  while (tries < 3) {',
+      '    tries += 1;',
+      '    const ok = await button.click().then(() => true, () => false);',
+      '    if (ok) break;',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  assert.notEqual(promiseCatchLoop.status, 0);
+  assert.match(promiseCatchLoop.output, /progger\(no-action-retry-loop\)/);
+
+  const helperRetryLoop = lintFixture(
+    'tests/retry-helper.test.ts',
+    [
+      "import * as appPage from './app-page.ts';",
+      'export async function run(page: never) {',
+      '  for (let attempt = 0; attempt < 3; attempt += 1) {',
+      '    try {',
+      '      await appPage.waitForHydrated(page);',
+      '      return;',
+      '    } catch {',
+      '      // retry',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  assert.notEqual(helperRetryLoop.status, 0);
+  assert.match(helperRetryLoop.output, /progger\(no-action-retry-loop\)/);
+
+  const chainedThenCatch = lintFixture(
+    'tests/retry-chain.test.ts',
+    [
+      "import { gotoApp } from './app-page.ts';",
+      'export async function run(button: { click: () => Promise<void> }) {',
+      '  void gotoApp;',
+      '  for (let i = 0; i < 3; i += 1) {',
+      '    await Promise.resolve().then(() => button.click()).catch(() => {});',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  assert.notEqual(chainedThenCatch.status, 0);
+  assert.match(chainedThenCatch.output, /progger\(no-action-retry-loop\)/);
+});
+
+void test('progger/no-action-retry-loop allows phrase re-roll loops, diagnostic rethrows, and pure unit tests', () => {
+  const validBrowser = lintFixture(
+    'tests/valid-loops.test.ts',
+    [
+      "import { gotoApp } from './app-page.ts';",
+      'export async function run(page: { locator: (s: string) => { click: () => Promise<void>; count: () => Promise<number> } }) {',
+      '  void gotoApp;',
+      '  for (let attempt = 0; attempt < 6; attempt += 1) {',
+      "    if ((await page.locator('.chromatic').count()) > 0) break;",
+      "    await page.locator('.deck-key-new').click();",
+      '  }',
+      '  for (const selector of [".a", ".b"]) {',
+      '    try {',
+      '      await page.locator(selector).click();',
+      '    } catch (error) {',
+      '      console.error(selector);',
+      '      throw error;',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(validBrowser.status, 0, validBrowser.output);
+
+  const pureUnitTest = lintFixture(
+    'tests/unit-fill.test.ts',
+    [
+      'export function run(buffers: Float32Array[]) {',
+      '  for (const buf of buffers) {',
+      '    try {',
+      '      buf.fill(0);',
+      '    } catch {',
+      '      continue;',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+  assert.equal(pureUnitTest.status, 0, pureUnitTest.output);
 });
