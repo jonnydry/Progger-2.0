@@ -388,9 +388,10 @@ void test('a sentence returns the opening figure, shifted more often than copied
     const pcs = new Set(scaleNotes.map((note) => note.pc));
     for (const barsCount of [2, 4] as const) {
       for (let seed = 1; seed <= 50; seed++) {
-        const started = performance.now();
+        const started = process.cpuUsage();
         const phrase = generate(root, scaleId, symbol, seed, barsCount);
-        times.push(performance.now() - started);
+        const used = process.cpuUsage(started);
+        times.push((used.user + used.system) / 1000);
         const again = generate(root, scaleId, symbol, seed, barsCount);
         assert.deepEqual(again.notes, phrase.notes);
         phrases += 1;
@@ -569,9 +570,14 @@ void test('a sentence returns the opening figure, shifted more often than copied
   assert.ok(runs2 / twoBar <= 0.05, `monotone 2-bar ${runs2}/${twoBar}`);
   assert.ok(runs4 / fourBar <= 0.12, `monotone 4-bar ${runs4}/${fourBar}`);
   assert.equal(wide, 0);
+  // CPU time, not wall clock. These generate() calls stay near 11ms p95 of
+  // CPU when the core is idle or shared, while wall-clock p95 moves from
+  // about 11ms to 19-32ms if another process shares the core. CI failed the
+  // wall-clock budget at 21.10ms (50569b6, run 47684056993) and 21.13ms
+  // (1dcca01, run 47985707941) with this generator unchanged.
   const ordered = [...times].sort((left, right) => left - right);
   const p95 = ordered[Math.ceil(0.95 * ordered.length) - 1] ?? 0;
-  assert.ok(p95 < 20, `p95 ${p95.toFixed(2)} ms`);
+  assert.ok(p95 < 20, `cpu p95 ${p95.toFixed(2)} ms`);
 });
 
 void test('a wide leap settles on an opposite step more often than not', () => {
