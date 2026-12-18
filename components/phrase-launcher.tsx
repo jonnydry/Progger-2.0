@@ -63,17 +63,22 @@ export function PhraseLauncher({
   onRestoreContext,
   capture,
   openSignal = 0,
+  closeSignal = 0,
+  onOpenChange,
   onMarks,
 }: PanelProps & {
   leading?: ReactNode;
   tabHost?: ReactNode;
   openSignal?: number;
+  closeSignal?: number;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [Panel, setPanel] = useState<ComponentType<PanelProps> | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [signalSeen, setSignalSeen] = useState(openSignal);
+  const [closeSignalSeen, setCloseSignalSeen] = useState(closeSignal);
   const opened = useRef(false);
   const pendingScroll = useRef(0);
   if (openSignal !== signalSeen) {
@@ -87,6 +92,18 @@ export function PhraseLauncher({
       setAttempt((current) => current + 1);
     }
   }
+  if (closeSignal !== closeSignalSeen) {
+    setCloseSignalSeen(closeSignal);
+    if (closeSignal) setOpen(false);
+  }
+
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
+
+  useEffect(() => {
+    if (closeSignal > 0) pendingScroll.current = 0;
+  }, [closeSignal]);
 
   useEffect(() => {
     if (openSignal > 0) pendingScroll.current = openSignal;

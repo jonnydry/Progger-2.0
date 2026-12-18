@@ -15,6 +15,7 @@ import './practice-view.css';
 import './reference-panels.css';
 import './connected-neck.css';
 import './match-welcome.css';
+import './quick-reference.css';
 import { chunkReloadBootstrap } from '@/lib/chunk-reload';
 import { headerLockCss } from '@/lib/header-lock';
 import { themeBootstrap } from '@/lib/theme';

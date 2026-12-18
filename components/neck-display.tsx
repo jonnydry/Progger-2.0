@@ -10,12 +10,20 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 
+export type NeckWidthMode = 'close' | 'balanced' | 'wide';
+
 export function NeckDisplay({
   left,
   onLeftChange,
+  widthMode,
+  onWidthModeChange,
+  showWidthMode = false,
 }: {
   left: boolean;
   onLeftChange: (left: boolean) => void;
+  widthMode?: NeckWidthMode;
+  onWidthModeChange?: (mode: NeckWidthMode) => void;
+  showWidthMode?: boolean;
 }) {
   const leftHandedId = useId();
   return (
@@ -50,6 +58,29 @@ export function NeckDisplay({
             onChange={(event) => onLeftChange(event.target.checked)}
           />
         </label>
+        {showWidthMode && widthMode && onWidthModeChange && (
+          <fieldset className="neck-width-control">
+            <legend>View width</legend>
+            <div className="neck-width-options">
+              {(
+                [
+                  ['close', 'Close'],
+                  ['balanced', 'Balanced'],
+                  ['wide', 'Wide'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={widthMode === value}
+                  onClick={() => onWidthModeChange(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <p className="neck-tuning">
           Standard tuning <span>E A D G B E</span>
         </p>

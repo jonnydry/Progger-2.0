@@ -15,6 +15,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   ChevronDown,
+  ChevronsDownUp,
   BookOpen,
   Music2,
   PanelTopClose,
@@ -26,14 +27,21 @@ import { qualityGroup } from '@/lib/chord-presentation';
 import { MatchChords } from '@/components/match-chords';
 import { UnderwaterScene } from '@/components/underwater-scene';
 import { NoteSpelling } from '@/components/note-spelling';
-import { NeckDisplay } from '@/components/neck-display';
+import { NeckDisplay, type NeckWidthMode } from '@/components/neck-display';
 import { PhraseLauncher } from '@/components/phrase-launcher';
+import { QuickReferenceDialog } from '@/components/quick-reference-dialog';
 import type {
   PhraseHistoryChord,
   PhraseHistoryPlace,
 } from '@/lib/phrase-history';
 import { PracticeTrayHost } from '@/components/practice-tray-host';
 import type { PhraseFretMark } from '@/lib/phrase-marks';
+import {
+  countOpenWorkspacePanels,
+  nextReadingPanel,
+  shouldShowQuickTrigger,
+  type ReadingPanel,
+} from '@/lib/quick-reference';
 import {
   dispatchPhraseStop,
   type TrayChordRef,
@@ -113,8 +121,20 @@ export default function Home() {
   const [voicingBass, setVoicingBass] = useState('all');
   const [voicingNearFret, setVoicingNearFret] = useState<number | null>(null);
   const [voicingStrings, setVoicingStrings] = useState('all');
-  const [theoryOpen, setTheoryOpen] = useState(false);
+  const [readingPanel, setReadingPanel] = useState<ReadingPanel>(null);
+  const [widthMode, setWidthMode] = useState<NeckWidthMode>('balanced');
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [phrasesOpen, setPhrasesOpen] = useState(false);
+  const [phraseCloseSignal, setPhraseCloseSignal] = useState(0);
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
+  const [quickTriggerVisible, setQuickTriggerVisible] = useState(false);
+  const [quickTriggerFocused, setQuickTriggerFocused] = useState(false);
   const [practice, setPractice] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
+  const selectionBarRef = useRef<HTMLDivElement>(null);
+  const theorySummaryRef = useRef<HTMLElement>(null);
+  const practiceToggleRef = useRef<HTMLButtonElement>(null);
+  const pendingTheoryAnchor = useRef<number | null>(null);
   const [phraseMarks, setPhraseMarks] = useState<
     readonly PhraseFretMark[] | null
   >(null);
@@ -173,6 +193,11 @@ export default function Home() {
     const sync = () => {
       const destination = location.hash === '#match' ? 'match' : 'explore';
       if (destination !== 'match') pendingMatchReturn.current = null;
+      if (destination !== 'explore') {
+        setQuickSwitcherOpen(false);
+        setQuickTriggerVisible(false);
+        setQuickTriggerFocused(false);
+      }
       setPage(destination);
     };
     sync();
@@ -190,6 +215,57 @@ export default function Home() {
     },
     [],
   );
+  useLayoutEffect(() => {
+    const beforeTop = pendingTheoryAnchor.current;
+    if (beforeTop === null) return;
+    pendingTheoryAnchor.current = null;
+    const afterTop = theorySummaryRef.current?.getBoundingClientRect().top;
+    if (afterTop !== undefined && Math.abs(afterTop - beforeTop) > 1) {
+      window.scrollBy({ top: afterTop - beforeTop, behavior: 'instant' });
+    }
+  }, [readingPanel]);
+  useEffect(() => {
+    if (page !== 'explore') return;
+    const locked = quickSwitcherOpen || quickTriggerFocused;
+    let frame: number | null = null;
+    const evaluate = () => {
+      const header = headerRef.current;
+      const hero = selectionBarRef.current;
+      const heroRect = hero?.getBoundingClientRect() ?? null;
+      const headerBottom = header?.getBoundingClientRect().bottom ?? 0;
+      const next = shouldShowQuickTrigger({
+        page,
+        heroRect: heroRect
+          ? { bottom: heroRect.bottom, height: heroRect.height }
+          : null,
+        headerBottom,
+        locked,
+      });
+      setQuickTriggerVisible((current) => (current === next ? current : next));
+    };
+    const schedule = () => {
+      if (frame !== null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        evaluate();
+      });
+    };
+    schedule();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    const observer =
+      typeof ResizeObserver === 'function'
+        ? new ResizeObserver(schedule)
+        : null;
+    if (headerRef.current) observer?.observe(headerRef.current);
+    if (selectionBarRef.current) observer?.observe(selectionBarRef.current);
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      observer?.disconnect();
+    };
+  }, [page, practice, kind, quickSwitcherOpen, quickTriggerFocused]);
   useLayoutEffect(() => {
     if (page !== 'match') return;
     const point = pendingMatchReturn.current;
@@ -306,8 +382,85 @@ export default function Home() {
     setLocalChoice(null);
     if (!nextPatterns.length) setView('map');
   }
+  function selectQuality(value: string) {
+    const nextQuality = QUALITIES.find((q) => q.id === value)!;
+    setQualityId(value);
+    setVoicingBass('all');
+    setVoicingIndex(
+      voicingIndexForChange(
+        voicings(root, nextQuality),
+        {
+          bass: 'all',
+          strings: voicingStrings,
+          nearFret: voicingNearFret,
+        },
+        voicingIndex,
+        'quality',
+      ),
+    );
+  }
+  function switchKindInPlace(next: 'scales' | 'chords') {
+    if (next === kind) return;
+    returnPoint.current = null;
+    if (next === 'chords') {
+      setKind('chords');
+      setVoicingBass('all');
+      setVoicingIndex(
+        voicingIndexForChange(
+          voicings(chordRoot, quality),
+          {
+            bass: 'all',
+            strings: voicingStrings,
+            nearFret: voicingNearFret,
+          },
+          voicingIndex,
+          'chord-tab',
+        ),
+      );
+      setChordView('shape');
+      return;
+    }
+    setKind('scales');
+  }
+  function collapseAllPanels() {
+    setOverviewOpen(false);
+    setReadingPanel(null);
+    if (phrasesOpen) setPhraseCloseSignal((signal) => signal + 1);
+  }
+  const scaleOptions = useMemo(
+    () =>
+      SCALES.map((s) => ({
+        value: s.id,
+        label: s.name,
+        group: s.family,
+      })),
+    [],
+  );
+  const chordOptions = useMemo(
+    () =>
+      QUALITIES.map((q) => ({
+        value: q.id,
+        label: q.name,
+        group: qualityGroup(q),
+      })),
+    [],
+  );
+  const openPanelsCount = countOpenWorkspacePanels({
+    overviewOpen: kind === 'scales' && overviewOpen,
+    phrasesOpen,
+    readingPanel:
+      kind === 'chords' && readingPanel === 'theory' ? null : readingPanel,
+  });
+  const showQuickTrigger =
+    page === 'explore' &&
+    (quickTriggerVisible || quickSwitcherOpen || quickTriggerFocused);
   const navigate = useCallback(function navigate(destination: string) {
     pendingMatchReturn.current = null;
+    if (destination !== 'explore') {
+      setQuickSwitcherOpen(false);
+      setQuickTriggerVisible(false);
+      setQuickTriggerFocused(false);
+    }
     setPage(destination);
     location.hash = destination;
   }, []);
@@ -354,6 +507,9 @@ export default function Home() {
     // Native fragment navigation can scroll after the layout-effect restore.
     // Keep the history entry, but let the explicit return own focus and scroll.
     window.history.pushState(window.history.state, '', '#match');
+    setQuickSwitcherOpen(false);
+    setQuickTriggerVisible(false);
+    setQuickTriggerFocused(false);
     setPage('match');
   }
   function openChord(chordRoot: string, id: string, bass?: string) {
@@ -401,9 +557,19 @@ export default function Home() {
     const point = returnPoint.current;
     returnPoint.current = null;
     const focusId = scaleReturnFocusId(point, sourceId);
+    if (point?.id.startsWith('scale-chord-')) setReadingPanel('theory');
     if (!focusId) return;
     requestAnimationFrame(() => {
-      document.getElementById(focusId)?.focus({ preventScroll: true });
+      const target = document.getElementById(focusId);
+      if (target && target.getClientRects().length) {
+        target.focus({ preventScroll: true });
+      } else {
+        document
+          .querySelector<HTMLElement>(
+            '.theory-details > summary, #scales-reference-tab',
+          )
+          ?.focus({ preventScroll: true });
+      }
       if (point) window.scrollTo({ top: point.scroll, behavior: 'instant' });
     });
   }
@@ -526,7 +692,13 @@ export default function Home() {
             Degrees
           </button>
         </div>
-        <NeckDisplay left={left} onLeftChange={setLeft} />
+        <NeckDisplay
+          left={left}
+          onLeftChange={setLeft}
+          widthMode={widthMode}
+          onWidthModeChange={setWidthMode}
+          showWidthMode={kind === 'scales'}
+        />
       </div>
     </>
   );
@@ -777,7 +949,10 @@ export default function Home() {
     <div
       className={`app-shell night-swim ${page === 'explore' && practice ? 'practice-view' : ''}`}
     >
-      <header className="site-header">
+      <header
+        ref={headerRef}
+        className={`site-header${showQuickTrigger ? ' has-context-trigger' : ''}`}
+      >
         <a
           href="#explore"
           onClick={() => navigate('explore')}
@@ -786,27 +961,115 @@ export default function Home() {
         >
           <span>PROGGER</span>
         </a>
-        <nav aria-label="Main navigation">
-          <a
-            href="#explore"
-            aria-current={page === 'explore' ? 'page' : undefined}
-            onClick={() => navigate('explore')}
-          >
-            Explore
-          </a>
-          <a
-            href="#match"
-            aria-current={page === 'match' ? 'page' : undefined}
-            onClick={() => navigate('match')}
-          >
-            Match chords
-          </a>
-        </nav>
+        <div className="header-nav-row">
+          <nav aria-label="Main navigation">
+            <a
+              href="#explore"
+              aria-current={page === 'explore' ? 'page' : undefined}
+              onClick={() => navigate('explore')}
+            >
+              Explore
+            </a>
+            <a
+              href="#match"
+              aria-current={page === 'match' ? 'page' : undefined}
+              onClick={() => navigate('match')}
+            >
+              Match chords
+            </a>
+          </nav>
+          {showQuickTrigger && (
+            <button
+              type="button"
+              className="header-context-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={quickSwitcherOpen}
+              aria-controls={
+                quickSwitcherOpen ? 'quick-reference-dialog' : undefined
+              }
+              aria-label={`Quick reference menu: ${pretty(root)} ${title}${kind === 'scales' && currentChord ? `, chord target ${pretty(currentChord.symbol)}` : ''}`}
+              onFocus={() => setQuickTriggerFocused(true)}
+              onBlur={() => setQuickTriggerFocused(false)}
+              onClick={() => setQuickSwitcherOpen(true)}
+            >
+              <span className="header-context-root">{pretty(root)}</span>
+              <span className="header-context-title">{title}</span>
+              {kind === 'scales' && currentChord && (
+                <span className="header-context-chord">
+                  · {pretty(currentChord.symbol)}
+                </span>
+              )}
+              <ChevronDown size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
         <div className="header-utilities">
           <PracticeTrayHost view={trayView} onRestore={restoreTrayItem} />
           <ThemeToggle />
         </div>
       </header>
+      {quickSwitcherOpen && page === 'explore' && (
+        <QuickReferenceDialog
+          kind={kind === 'chords' ? 'chords' : 'scales'}
+          root={root}
+          roots={ROOTS}
+          value={kind === 'scales' ? scaleId : qualityId}
+          title={title}
+          notes={notes}
+          options={kind === 'scales' ? scaleOptions : chordOptions}
+          searchKind={kind === 'scales' ? 'scale' : 'quality'}
+          context={context}
+          activeChord={activeChord}
+          openPanelsCount={openPanelsCount}
+          onSelectKind={switchKindInPlace}
+          onSelectRoot={(value) => choose(value, scaleId)}
+          onSelectValue={(value) => {
+            if (kind === 'scales') choose(root, value);
+            else selectQuality(value);
+          }}
+          onSelectContextChord={setActiveChord}
+          onReturnToMatch={returnToMatch}
+          onJumpToNeck={() => {
+            requestAnimationFrame(() => {
+              const neck = document.querySelector<HTMLElement>('.neck');
+              neck?.scrollIntoView({ block: 'start', behavior: 'instant' });
+              neck
+                ?.querySelector<HTMLElement>('.neck-scroll')
+                ?.focus({ preventScroll: true });
+            });
+          }}
+          onJumpToTop={() => {
+            setQuickTriggerVisible(false);
+            setQuickTriggerFocused(false);
+            requestAnimationFrame(() => {
+              window.scrollTo({ top: 0, behavior: 'instant' });
+              document
+                .getElementById('main-content')
+                ?.focus({ preventScroll: true });
+            });
+          }}
+          onCollapsePanels={() => {
+            collapseAllPanels();
+            requestAnimationFrame(() => {
+              const heroBottom =
+                selectionBarRef.current?.getBoundingClientRect().bottom ?? 0;
+              const headerBottom =
+                headerRef.current?.getBoundingClientRect().bottom ?? 0;
+              if (heroBottom > headerBottom) {
+                setQuickTriggerFocused(false);
+                document
+                  .getElementById('main-content')
+                  ?.focus({ preventScroll: true });
+              } else {
+                headerRef.current
+                  ?.querySelector<HTMLElement>('.header-context-trigger')
+                  ?.focus({ preventScroll: true });
+              }
+            });
+          }}
+          onClose={() => setQuickSwitcherOpen(false)}
+        />
+      )}
       <div className="header-scene" aria-hidden="true">
         <PondScene />
       </div>
@@ -817,11 +1080,26 @@ export default function Home() {
             : `${pretty(root)} ${title} guitar reference`}
         </h1>
         <div className="workspace-tools" hidden={page !== 'explore'}>
+          {openPanelsCount >= 2 && (
+            <button
+              type="button"
+              className="collapse-panels-button"
+              onClick={() => {
+                collapseAllPanels();
+                practiceToggleRef.current?.focus({ preventScroll: true });
+              }}
+            >
+              <ChevronsDownUp size={15} aria-hidden="true" /> Collapse open (
+              {openPanelsCount})
+            </button>
+          )}
           <button
+            ref={practiceToggleRef}
             className="practice-toggle"
             aria-pressed={practice}
             onClick={() => {
               setPractice(!practice);
+              setQuickTriggerVisible(false);
               requestAnimationFrame(() =>
                 window.scrollTo({ top: 0, behavior: 'instant' }),
               );
@@ -901,7 +1179,7 @@ export default function Home() {
                 </button>
               </div>
               <div className="selection-overview">
-                <div className="selection-bar">
+                <div className="selection-bar" ref={selectionBarRef}>
                   <label
                     htmlFor="explore-root"
                     className={`root-select ${root.length > 2 ? 'extended-root' : ''}`}
@@ -936,39 +1214,9 @@ export default function Home() {
                       value={kind === 'scales' ? scaleId : qualityId}
                       onValueChange={(value) => {
                         if (kind === 'scales') choose(root, value);
-                        else {
-                          const nextQuality = QUALITIES.find(
-                            (q) => q.id === value,
-                          )!;
-                          setQualityId(value);
-                          setVoicingBass('all');
-                          setVoicingIndex(
-                            voicingIndexForChange(
-                              voicings(root, nextQuality),
-                              {
-                                bass: 'all',
-                                strings: voicingStrings,
-                                nearFret: voicingNearFret,
-                              },
-                              voicingIndex,
-                              'quality',
-                            ),
-                          );
-                        }
+                        else selectQuality(value);
                       }}
-                      options={
-                        kind === 'scales'
-                          ? SCALES.map((s) => ({
-                              value: s.id,
-                              label: s.name,
-                              group: s.family,
-                            }))
-                          : QUALITIES.map((q) => ({
-                              value: q.id,
-                              label: q.name,
-                              group: qualityGroup(q),
-                            }))
-                      }
+                      options={kind === 'scales' ? scaleOptions : chordOptions}
                     />
                   </label>
                 </div>
@@ -1112,6 +1360,8 @@ export default function Home() {
                     onRestoreContext={restorePhraseContext}
                     capture={trayCapture}
                     openSignal={phraseOpenSignal}
+                    closeSignal={phraseCloseSignal}
+                    onOpenChange={setPhrasesOpen}
                     tabHost={
                       <div id="phrase-tab-host" className="phrase-tab-host" />
                     }
@@ -1134,6 +1384,15 @@ export default function Home() {
               scope={kind === 'scales' ? 'scale' : 'chord'}
               degrees={degrees}
               left={left}
+              widthMode={widthMode}
+              overviewOpen={overviewOpen}
+              onOverviewOpenChange={setOverviewOpen}
+              stringRefOpen={readingPanel === 'strings'}
+              onStringRefOpenChange={(open) =>
+                setReadingPanel((current) =>
+                  nextReadingPanel(current, 'strings', open),
+                )
+              }
               targets={targets}
               noteLabel={kind === 'scales' ? 'Scale note' : 'Chord note'}
               phraseMarks={phraseMarks ?? []}
@@ -1153,10 +1412,23 @@ export default function Home() {
           {kind === 'scales' && (
             <details
               className="theory-details reference-guide"
-              open={theoryOpen}
-              onToggle={(event) => setTheoryOpen(event.currentTarget.open)}
+              open={readingPanel === 'theory'}
+              onToggle={(event) => {
+                const open = event.currentTarget.open;
+                if (
+                  open &&
+                  readingPanel === 'strings' &&
+                  theorySummaryRef.current
+                ) {
+                  pendingTheoryAnchor.current =
+                    theorySummaryRef.current.getBoundingClientRect().top;
+                }
+                setReadingPanel((current) =>
+                  nextReadingPanel(current, 'theory', open),
+                );
+              }}
             >
-              <summary>
+              <summary ref={theorySummaryRef}>
                 <BookOpen size={20} aria-hidden="true" />
                 <span className="guide-summary-text">
                   <span>Chords & scale notes</span>

@@ -253,15 +253,21 @@ export function VoicingBrowser({
           active={active}
         />
       </div>
-      <p className="voicing-explanation">
-        {current.omittedNotes.length === 0 && (
-          <>{noteDescription(current.bass)} is the lowest sounding note.</>
-        )}
-        {current.omittedNotes.length > 0 && (
-          <> Played: {current.soundedNotes.map(noteDescription).join(' · ')}.</>
-        )}
-        {current.rootless && <> The root is implied.</>}
-      </p>
+      {(current.omittedNotes.length > 0 ||
+        current.rootless ||
+        /bb|##/.test(current.bass.name)) && (
+        <p className="voicing-explanation">
+          {current.omittedNotes.length === 0 && (
+            <>{noteDescription(current.bass)} is the lowest sounding note.</>
+          )}
+          {current.omittedNotes.length > 0 && (
+            <>
+              Played: {current.soundedNotes.map(noteDescription).join(' · ')}.
+            </>
+          )}
+          {current.rootless && <> The root is implied.</>}
+        </p>
+      )}
       {choices.length > 0 && (
         <details className="voicing-catalog" ref={catalog}>
           <summary ref={catalogSummary}>
