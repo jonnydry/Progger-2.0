@@ -237,6 +237,11 @@ export function Fretboard({
   scope,
   degrees,
   left,
+  widthMode = 'balanced',
+  overviewOpen,
+  onOverviewOpenChange,
+  stringRefOpen,
+  onStringRefOpenChange,
   targets = [],
   noteLabel = 'Scale note',
   phraseMarks = [],
@@ -257,6 +262,11 @@ export function Fretboard({
   voicing?: NeckVoicing;
   degrees: boolean;
   left: boolean;
+  widthMode?: 'close' | 'balanced' | 'wide';
+  overviewOpen?: boolean;
+  onOverviewOpenChange?: (open: boolean) => void;
+  stringRefOpen?: boolean;
+  onStringRefOpenChange?: (open: boolean) => void;
   targets?: number[];
   noteLabel?: string;
   phraseMarks?: readonly PhraseFretMark[];
@@ -266,9 +276,13 @@ export function Fretboard({
   const [range, setRange] = useState([0, 24]);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [scrollFret, setScrollFret] = useState(0);
-  const [widthMode, setWidthMode] = useState('balanced');
   const [overlap, setOverlap] = useState('next');
-  const [overview, setOverview] = useState(false);
+  const [internalOverview, setInternalOverview] = useState(false);
+  const [internalStringRef, setInternalStringRef] = useState(false);
+  const overview = overviewOpen ?? internalOverview;
+  const setOverview = onOverviewOpenChange ?? setInternalOverview;
+  const stringRef = stringRefOpen ?? internalStringRef;
+  const setStringRef = onStringRefOpenChange ?? setInternalStringRef;
   const followingPattern = useRef<Pattern | null>(null);
   const programmaticScroll = useRef<number | null>(null);
   const viewCenter = useRef(7.5);
@@ -706,7 +720,7 @@ export function Fretboard({
   const phoneNeck = usePhoneNeck(rememberNeckFocus);
   const scaleForm = (
     <>
-      {scope === 'scale' && (
+      {scope === 'scale' && (canSelectPattern || connected) && (
         <div className="connection-controls">
           {canSelectPattern && (
             <label className="form-picker" htmlFor={`${titleId}-form`}>
@@ -746,20 +760,6 @@ export function Fretboard({
               />
             </label>
           )}
-          <label htmlFor={`${titleId}-width`}>
-            <span>View width</span>
-            <MusicSelect
-              id={`${titleId}-width`}
-              label="Neck view width"
-              value={widthMode}
-              onValueChange={setWidthMode}
-              options={[
-                { value: 'close', label: 'Close' },
-                { value: 'balanced', label: 'Balanced' },
-                { value: 'wide', label: 'Wide' },
-              ]}
-            />
-          </label>
         </div>
       )}
       {connected && pattern && (
@@ -800,9 +800,6 @@ export function Fretboard({
               Scale context
             </span>
           </div>
-          <p className="pan-hint">
-            Drag the neck to explore. The active form follows your view.
-          </p>
         </div>
       )}
     </>
@@ -1037,7 +1034,11 @@ export function Fretboard({
         </div>
       </div>
       {phoneNeck && scaleForm}
-      <details className="pattern-details string-reference">
+      <details
+        className="pattern-details string-reference"
+        open={stringRef}
+        onToggle={(event) => setStringRef(event.currentTarget.open)}
+      >
         <summary>
           <ListMusic size={18} aria-hidden="true" />
           <span>

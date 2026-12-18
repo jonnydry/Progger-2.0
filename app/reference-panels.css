@@ -179,14 +179,21 @@
 .string-reference-rows {
   margin: 0;
 }
+@media (min-width: 900px) {
+  .string-reference-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 28px;
+  }
+}
 .string-reference-rows > div {
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr);
   gap: 16px;
-  padding: 12px 0;
+  padding: 10px 0;
   border-top: 1px solid var(--border);
   font-size: var(--text-sm);
-  line-height: 1.9;
+  line-height: 1.65;
 }
 .string-reference-rows dt {
   display: flex;
@@ -265,6 +272,47 @@
   height: 20px;
   flex-shrink: 0;
   accent-color: var(--green);
+}
+.neck-width-control {
+  margin: 4px 0 0;
+  padding: 8px 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+.neck-width-control legend {
+  padding: 0;
+  margin-bottom: 8px;
+  color: var(--quiet);
+  font-size: var(--text-xs);
+}
+.neck-width-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.neck-width-options button {
+  min-height: var(--tap);
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-key);
+  background: var(--surface-sunken);
+  color: var(--foreground);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.neck-width-options button:hover:not([aria-pressed='true']) {
+  border-color: var(--green);
+  color: var(--green);
+  background: var(--accent);
+}
+.neck-width-options button[aria-pressed='true'] {
+  color: var(--primary-foreground);
+  background: var(--green);
+  border-color: var(--green);
+}
+.neck-width-options button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 .neck-tuning {
   margin: 8px 0 0;
