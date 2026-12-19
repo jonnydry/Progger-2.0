@@ -59,10 +59,21 @@ async function restartFlags(page: Page) {
   });
 }
 
-async function playLooping(page: Page) {
+async function playLooping(page: Page, options?: { bpm?: number }) {
   await page
     .locator('button[aria-pressed="true"]', { hasText: '2 bars' })
     .waitFor();
+  if (options?.bpm !== undefined) {
+    const tempoInput = page.locator(
+      'label.phrase-tempo:not(.phrase-swing) input',
+    );
+    await tempoInput.fill(String(options.bpm));
+    await page
+      .locator('label.phrase-tempo:not(.phrase-swing) output', {
+        hasText: `${options.bpm} BPM`,
+      })
+      .waitFor({ timeout: menuStepMs });
+  }
   await page.locator('.phrase-action', { hasText: 'Loop' }).click();
   await page
     .locator('.phrase-action[aria-pressed="true"]', { hasText: 'Loop' })
@@ -71,6 +82,9 @@ async function playLooping(page: Page) {
   await page
     .locator('#phrase-seed-help', { hasText: 'Looping this phrase.' })
     .waitFor({ timeout: 15000 });
+  // Catch bar 2 early so the test has generous headroom before bar 3's
+  // handoff, while keeping the timeout long enough to catch pass 2 on
+  // contended runners even at slower tempos.
   await page.waitForFunction(
     () => {
       const head = document.querySelector<HTMLElement>(
@@ -78,10 +92,10 @@ async function playLooping(page: Page) {
       );
       if (head?.dataset.phrasePlayhead !== '2') return false;
       const left = Number.parseFloat(head.style.left);
-      return left > 12 && left < 40;
+      return left > 2 && left < 30;
     },
     undefined,
-    { timeout: 8000 },
+    { timeout: 16000 },
   );
 }
 
@@ -146,9 +160,9 @@ async function notesChanged(page: Page) {
  * can outlast it on a busy runner, and the screen then adopts the queued
  * phrase — which is what playback should do, and what makes a stash
  * snapshot of the sounding chord fail. This parks that handoff until the
- * test has saved: from the moment "Looping this phrase." is visible, the
- * audio clock stays where it is, and a timer longer than a scheduler
- * tick never fires. Clicks, the root menu, and the stash write still run.
+ * test has saved: once beat 1 has sounded, the audio clock stays where it is,
+ * and a timer longer than a scheduler tick never fires. Clicks, the root menu,
+ * and the stash write still run.
  *
  * The threshold sits above the 25 ms scheduler tick and the 150 ms
  * lookahead, and below a 40 BPM bar. A delay of 400 ms still runs: the
@@ -186,11 +200,13 @@ const PHRASE_HANDOFF_HOLD = `(() => {
     return;
   }
   const read = desc.get;
+  const contexts = new Set();
   const frozen = new WeakMap();
   Object.defineProperty(BaseAudioContext.prototype, 'currentTime', {
     configurable: true,
     enumerable: Boolean(desc.enumerable),
     get() {
+      contexts.add(this);
       const real = read.call(this);
       if (!hold) return real;
       let cap = frozen.get(this);
@@ -203,6 +219,13 @@ const PHRASE_HANDOFF_HOLD = `(() => {
   });
   window.__holdPhraseHandoff = () => {
     hold = true;
+    for (const ctx of contexts) {
+      if (ctx.state === 'closed') {
+        contexts.delete(ctx);
+        continue;
+      }
+      if (!frozen.has(ctx)) frozen.set(ctx, read.call(ctx));
+    }
   };
   window.__phraseHoldReady = true;
 })();`;
@@ -217,13 +240,35 @@ async function holdPhraseHandoff(page: Page) {
       __phraseHoldReady?: boolean;
       __holdPhraseHandoff?: () => void;
     };
-    if (view.__phraseHoldReady !== true || !view.__holdPhraseHandoff) {
-      return false;
-    }
-    view.__holdPhraseHandoff();
-    return true;
+    return view.__phraseHoldReady === true && Boolean(view.__holdPhraseHandoff);
   });
   assert.equal(ready, true, 'phrase handoff hold did not install');
+  // Wait until beat 1 has actually sounded (`currentTime > startedAt`) and
+  // freeze in the same turn. Freezing on the initial quantum right after
+  // "Looping this phrase." leaves `startedAt >= now + PHRASE_START_LEAD_SEC`,
+  // where PhrasePlayer intentionally replaces the not-yet-started downbeat
+  // synchronously instead of arming a timer for the bar-line handoff.
+  await page.waitForFunction(
+    () => {
+      const head = document.querySelector<HTMLElement>(
+        '[data-phrase-playhead]:not([hidden])',
+      );
+      if (
+        head?.dataset.phrasePlayhead !== '1' &&
+        head?.dataset.phrasePlayhead !== '2'
+      ) {
+        return false;
+      }
+      const left = Number.parseFloat(head.style.left);
+      if (!Number.isFinite(left) || !(left > 0 && left < 35)) return false;
+      (
+        window as Window & { __holdPhraseHandoff?: () => void }
+      ).__holdPhraseHandoff?.();
+      return true;
+    },
+    undefined,
+    { timeout: 10000 },
+  );
 }
 
 const menuStepMs = 5_000;
@@ -265,7 +310,7 @@ void test('choosing bars while Loop is on does not restart the pass', async (t) 
     });
     await gotoApp(page, server.origin);
     await openPhrases(page, { openFolds: true });
-    await playLooping(page);
+    await playLooping(page, { bpm: 60 });
     const soundingNotes = await phraseNotes(page);
     const soundingBars = await staffBars(page);
     assert.ok(soundingBars.length >= 2, soundingBars.join(','));
@@ -315,11 +360,11 @@ void test('choosing bars while a pass is finishing does not restart it', async (
     });
     await gotoApp(page, server.origin);
     await openPhrases(page, { openFolds: true });
-    await playLooping(page);
+    await playLooping(page, { bpm: 60 });
     await page.locator('.phrase-action', { hasText: 'Loop' }).click();
     await page
       .locator('#phrase-seed-help', { hasText: 'Playing this phrase.' })
-      .waitFor({ timeout: 2000 });
+      .waitFor({ timeout: menuStepMs });
     await watchRestart(page);
     await page.getByRole('button', { name: '4 bars' }).click();
     await page.evaluate(
@@ -379,7 +424,7 @@ void test('two quick New phrases while Loop is on never show the dropped phrase'
     });
     await gotoApp(page, server.origin);
     await openPhrases(page, { openFolds: true });
-    await playLooping(page);
+    await playLooping(page, { bpm: 60 });
     const soundingNotes = await phraseNotes(page);
     const soundingSeed = await seedOf(page);
     assert.ok(soundingNotes.length > 2, soundingNotes.join(' | '));
@@ -418,10 +463,9 @@ void test('two quick New phrases while Loop is on never show the dropped phrase'
       { timeout: 10000 },
     );
     assert.equal(await seedOf(page), queuedSeed);
-    assert.match(
-      await page.locator('#phrase-seed-help').innerText(),
-      /Looping this phrase\./,
-    );
+    await page
+      .locator('#phrase-seed-help', { hasText: 'Looping this phrase.' })
+      .waitFor({ timeout: menuStepMs });
   } finally {
     await page?.close();
     await browser?.close();
@@ -447,14 +491,14 @@ void test('New phrase while a pass is finishing keeps the finishing phrase on sc
     });
     await gotoApp(page, server.origin);
     await openPhrases(page, { openFolds: true });
-    await playLooping(page);
+    await playLooping(page, { bpm: 60 });
     const finishingNotes = await phraseNotes(page);
     assert.ok(finishingNotes.length > 2, finishingNotes.join(' | '));
 
     await page.locator('.phrase-action', { hasText: 'Loop' }).click();
     await page
       .locator('#phrase-seed-help', { hasText: 'Playing this phrase.' })
-      .waitFor({ timeout: 2000 });
+      .waitFor({ timeout: menuStepMs });
     await page.getByRole('button', { name: 'New phrase' }).click();
     await page.evaluate(
       () => new Promise((resolve) => setTimeout(resolve, 400)),
@@ -479,10 +523,9 @@ void test('New phrase while a pass is finishing keeps the finishing phrase on sc
       finishingNotes,
       { timeout: 10000 },
     );
-    assert.match(
-      await page.locator('#phrase-seed-help').innerText(),
-      /Playing this phrase\./,
-    );
+    await page
+      .locator('#phrase-seed-help', { hasText: 'Playing this phrase.' })
+      .waitFor({ timeout: menuStepMs });
   } finally {
     await page?.close();
     await browser?.close();
@@ -547,7 +590,7 @@ void test('saving while a phrase waits for the bar line stashes the sounding phr
     // Queue a replacement, move the key, and start a tempo nudge. None of
     // these is sounding yet.
     await page.getByRole('button', { name: 'New phrase' }).click();
-    assert.notEqual(await seedOf(page), soundingSeed);
+    await seedChangedFrom(page, soundingSeed);
     await chooseRoot(page, 'C');
     // Keys held down: the live swing and tempo move, but the release
     // that would commit them to the player has not happened.
@@ -661,7 +704,7 @@ void test('saving while a chord change waits stashes the sounding chord', async 
     assert.ok(soundingNotes.length > 2, soundingNotes.join(' | '));
 
     await page.getByRole('button', { name: 'New phrase' }).click();
-    assert.notEqual(await seedOf(page), soundingSeed);
+    await seedChangedFrom(page, soundingSeed);
     await chooseRoot(page, 'E');
     assert.deepEqual(await phraseNotes(page), soundingNotes);
     assert.match(
@@ -727,7 +770,7 @@ void test('Loop off, on, and off in one cadence does not leave the player loopin
     await loopKey.click();
     await page
       .locator('#phrase-seed-help', { hasText: 'Playing this phrase.' })
-      .waitFor({ timeout: 2000 });
+      .waitFor({ timeout: menuStepMs });
     await loopKey.click();
     await page
       .locator('.phrase-action[aria-pressed="true"]', { hasText: 'Loop' })

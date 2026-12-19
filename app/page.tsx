@@ -216,6 +216,11 @@ export default function Home() {
     [],
   );
   useLayoutEffect(() => {
+    if (!quickSwitcherOpen && kind === 'scales') {
+      returnPoint.current = null;
+    }
+  }, [kind, quickSwitcherOpen]);
+  useLayoutEffect(() => {
     const beforeTop = pendingTheoryAnchor.current;
     if (beforeTop === null) return;
     pendingTheoryAnchor.current = null;
@@ -372,6 +377,9 @@ export default function Home() {
       );
       return;
     }
+    if (rootValue !== scaleRoot || id !== scaleId) {
+      returnPoint.current = null;
+    }
     setVoicingIndex(0);
     const nextScale = SCALES.find((s) => s.id === id)!;
     const nextPatterns = patterns(spell(rootValue, nextScale.formula));
@@ -401,7 +409,6 @@ export default function Home() {
   }
   function switchKindInPlace(next: 'scales' | 'chords') {
     if (next === kind) return;
-    returnPoint.current = null;
     if (next === 'chords') {
       setKind('chords');
       setVoicingBass('all');
@@ -809,6 +816,7 @@ export default function Home() {
           };
   function restoreTrayItem(item: TrayItem) {
     dispatchPhraseStop(window, 'restore');
+    returnPoint.current = null;
     setLocalChoice(null);
     const fit = (
       rootNote: string,
@@ -893,6 +901,7 @@ export default function Home() {
   }) {
     const nextScale = SCALES.find((entry) => entry.id === next.scaleId);
     if (!nextScale || !ROOTS.includes(next.scaleRoot)) return;
+    returnPoint.current = null;
     setScaleRoot(next.scaleRoot);
     setScaleId(next.scaleId);
     const nextPatterns = patterns(spell(next.scaleRoot, nextScale.formula));
@@ -1027,7 +1036,15 @@ export default function Home() {
             if (kind === 'scales') choose(root, value);
             else selectQuality(value);
           }}
-          onSelectContextChord={setActiveChord}
+          onSelectContextChord={(index) => {
+            if (
+              index !== activeChord &&
+              returnPoint.current?.id === 'context-chord-preview'
+            ) {
+              returnPoint.current = null;
+            }
+            setActiveChord(index);
+          }}
           onReturnToMatch={returnToMatch}
           onJumpToNeck={() => {
             requestAnimationFrame(() => {

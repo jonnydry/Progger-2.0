@@ -386,3 +386,232 @@ void test(
     await page.close();
   },
 );
+
+void test(
+  'Quick Reference preserves the Chords & scale notes return point across switching back to Scales & modes',
+  { timeout: 120_000 },
+  async (t) => {
+    const browser: Browser = await launchNamed('chromium', t);
+    const server = await acquireDevServer();
+    t.after(async () => {
+      await browser.close();
+      await server.release();
+    });
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 900 },
+      deviceScaleFactor: 1,
+    });
+    await gotoApp(page, `${server.origin}/`, { waitUntil: 'networkidle' });
+
+    async function jumpFromScaleChord() {
+      await page.locator('#scale-chord-2').click();
+      await page.waitForFunction(
+        () => document.activeElement?.id === 'return-to-scale',
+      );
+    }
+
+    async function openQuickRefScrolled() {
+      await page.evaluate(() => window.scrollTo(0, 950));
+      await page.locator('.header-context-trigger').waitFor({
+        state: 'visible',
+      });
+      await page.locator('.header-context-trigger').click();
+      await page.locator('#quick-reference-dialog').waitFor({
+        state: 'visible',
+      });
+    }
+
+    // Open "Chords & scale notes", scroll to a non-zero offset, and jump to a chord.
+    await page.locator('.theory-details > summary').click();
+    await page.locator('#scale-chord-2').scrollIntoViewIfNeeded();
+    const savedScroll = await page.evaluate(() => window.scrollY);
+    assert.ok(
+      savedScroll > 100,
+      `expected scrolled position before jumping from theory-details, got ${savedScroll}`,
+    );
+    await jumpFromScaleChord();
+
+    // Open string-reference on Chords so returnToScale must reopen theory-details,
+    // then switch to "Scales & modes" (including a same-root no-op) and back to
+    // "Chords" inside Quick Reference — the saved return point must survive.
+    await page.locator('.string-reference > summary').click();
+    await openQuickRefScrolled();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Scales & modes',
+      })
+      .click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector('h1')
+        ?.textContent?.includes('A Dorian guitar reference'),
+    );
+    await page
+      .locator('#quick-reference-dialog .quick-ref-root-grid button', {
+        hasText: /^A$/,
+      })
+      .click();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Chords',
+      })
+      .click();
+    await page.keyboard.press('Escape');
+    await page.locator('#quick-reference-dialog').waitFor({
+      state: 'detached',
+    });
+
+    // Returning via #return-to-scale restores theory-details, #scale-chord-2 focus, and saved scroll.
+    await page.locator('#return-to-scale').click();
+    await page.waitForFunction(
+      (expectedScroll) =>
+        document.querySelector('.theory-details')?.hasAttribute('open') &&
+        document.activeElement?.id === 'scale-chord-2' &&
+        Math.abs(window.scrollY - expectedScroll) <= 6,
+      savedScroll,
+    );
+
+    // The same return point also restores when returning via #scales-reference-tab.
+    await jumpFromScaleChord();
+    await page.locator('.string-reference > summary').click();
+    await openQuickRefScrolled();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Scales & modes',
+      })
+      .click();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Chords',
+      })
+      .click();
+    await page.keyboard.press('Escape');
+    await page.locator('#quick-reference-dialog').waitFor({
+      state: 'detached',
+    });
+    await page.locator('#scales-reference-tab').click();
+    await page.waitForFunction(
+      (expectedScroll) =>
+        document.querySelector('.theory-details')?.hasAttribute('open') &&
+        document.activeElement?.id === 'scale-chord-2' &&
+        Math.abs(window.scrollY - expectedScroll) <= 6,
+      savedScroll,
+    );
+
+    // Committing to "Scales & modes" by closing Quick Reference ends the chord preview
+    // so a later unrelated Quick Reference switch to Chords keeps #scales-reference-tab parity.
+    await jumpFromScaleChord();
+    await page.locator('.string-reference > summary').click();
+    await openQuickRefScrolled();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Scales & modes',
+      })
+      .click();
+    await page.keyboard.press('Escape');
+    await page.locator('#quick-reference-dialog').waitFor({
+      state: 'detached',
+    });
+    await openQuickRefScrolled();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Chords',
+      })
+      .click();
+    await page.keyboard.press('Escape');
+    await page.locator('#quick-reference-dialog').waitFor({
+      state: 'detached',
+    });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('#scales-reference-tab').click();
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.id === 'scales-reference-tab' &&
+        document.querySelector('.string-reference')?.hasAttribute('open') &&
+        !document.querySelector('.theory-details')?.hasAttribute('open') &&
+        window.scrollY < 100,
+    );
+
+    // Changing to a different root while on "Scales & modes" inside Quick Reference
+    // invalidates the previous scale's return point instead of restoring stale focus/panel/scroll.
+    await page.locator('.theory-details > summary').click();
+    await page.locator('#scale-chord-2').scrollIntoViewIfNeeded();
+    await jumpFromScaleChord();
+    await page.locator('.string-reference > summary').click();
+    await openQuickRefScrolled();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Scales & modes',
+      })
+      .click();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-root-grid button', {
+        hasText: /^F♯$/,
+      })
+      .click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector('h1')
+        ?.textContent?.includes('F♯ Dorian guitar reference'),
+    );
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Chords',
+      })
+      .click();
+    await page.keyboard.press('Escape');
+    await page.locator('#quick-reference-dialog').waitFor({
+      state: 'detached',
+    });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('#return-to-scale').click();
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.id === 'scales-reference-tab' &&
+        !document.querySelector('.theory-details')?.hasAttribute('open') &&
+        window.scrollY < 100,
+    );
+
+    // Changing scale type while on "Scales & modes" also invalidates the return point.
+    await page.locator('.theory-details > summary').click();
+    await page.locator('#scale-chord-2').scrollIntoViewIfNeeded();
+    await jumpFromScaleChord();
+    await page.locator('.string-reference > summary').click();
+    await openQuickRefScrolled();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Scales & modes',
+      })
+      .click();
+    await page.locator('#quick-ref-search').fill('Aeolian');
+    await page.locator('#quick-ref-search').press('Enter');
+    await page.locator('#quick-reference-dialog').waitFor({
+      state: 'detached',
+    });
+    await page.waitForFunction(() =>
+      document
+        .querySelector('h1')
+        ?.textContent?.includes('F♯ Natural minor guitar reference'),
+    );
+    await openQuickRefScrolled();
+    await page
+      .locator('#quick-reference-dialog .quick-ref-mode button', {
+        hasText: 'Chords',
+      })
+      .click();
+    await page.keyboard.press('Escape');
+    await page.locator('#quick-reference-dialog').waitFor({
+      state: 'detached',
+    });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator('#return-to-scale').click();
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.id === 'scales-reference-tab' &&
+        !document.querySelector('.theory-details')?.hasAttribute('open') &&
+        window.scrollY < 100,
+    );
+
+    await page.close();
+  },
+);
