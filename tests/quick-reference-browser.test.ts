@@ -139,31 +139,101 @@ void test(
     const headingAfterEmptyEnter = await page.locator('h1').textContent();
     assert.match(headingAfterEmptyEnter ?? '', /F♯ Dorian guitar reference/);
 
-    // ArrowDown scrolls the highlighted option visibly inside .quick-ref-list.
+    // ArrowDown scrolls the highlighted option visibly inside .quick-ref-list
+    // and maintains the WAI-ARIA 1.2 combobox -> listbox -> option contract.
     await page.locator('#quick-ref-search').fill('minor');
     for (let step = 0; step < 6; step += 1) {
       await page.locator('#quick-ref-search').press('ArrowDown');
     }
-    const highlightedVisible = await page.evaluate(() => {
-      const list = document.querySelector('#quick-ref-options-list');
-      const active = list?.querySelector('.quick-ref-option.is-highlighted');
-      if (!list || !active) return false;
+    const comboboxContract = await page.evaluate(() => {
+      const input = document.getElementById('quick-ref-search');
+      const controlsId = input?.getAttribute('aria-controls') ?? '';
+      const activeId = input?.getAttribute('aria-activedescendant') ?? '';
+      const list = controlsId ? document.getElementById(controlsId) : null;
+      const active = activeId ? document.getElementById(activeId) : null;
+      const pressedInsideList = list?.querySelector('[aria-pressed]') ?? null;
+      if (!list || !active) {
+        return {
+          listRole: list?.getAttribute('role') ?? null,
+          activeRole: active?.getAttribute('role') ?? null,
+          activeInsideList: false,
+          activeSelectedAttr: active?.getAttribute('aria-selected') ?? null,
+          activeTabIndex: active?.getAttribute('tabindex') ?? null,
+          hasPressedInsideList: Boolean(pressedInsideList),
+          highlightedVisible: false,
+        };
+      }
       const lr = list.getBoundingClientRect();
       const ar = active.getBoundingClientRect();
-      return ar.top >= lr.top - 1 && ar.bottom <= lr.bottom + 1;
+      return {
+        listRole: list.getAttribute('role'),
+        activeRole: active.getAttribute('role'),
+        activeInsideList: list.contains(active),
+        activeSelectedAttr: active.getAttribute('aria-selected'),
+        activeTabIndex: active.getAttribute('tabindex'),
+        hasPressedInsideList: Boolean(pressedInsideList),
+        highlightedVisible: ar.top >= lr.top - 1 && ar.bottom <= lr.bottom + 1,
+      };
     });
+    assert.equal(comboboxContract.listRole, 'listbox');
+    assert.equal(comboboxContract.activeRole, 'option');
+    assert.equal(comboboxContract.activeInsideList, true);
+    assert.equal(comboboxContract.activeSelectedAttr, 'false');
+    assert.equal(comboboxContract.activeTabIndex, '-1');
+    assert.equal(comboboxContract.hasPressedInsideList, false);
     assert.equal(
-      highlightedVisible,
+      comboboxContract.highlightedVisible,
       true,
       'ArrowDown should scroll highlighted option into view inside .quick-ref-list',
     );
 
-    // Clear filter keeps keyboard focus on #quick-ref-search.
+    // Zero-match filter collapses aria-expanded and keeps empty copy outside role="listbox".
+    await page.locator('#quick-ref-search').fill('zzzz-no-match');
+    const emptyCombobox = await page.evaluate(() => {
+      const input = document.getElementById('quick-ref-search');
+      return {
+        expanded: input?.getAttribute('aria-expanded') ?? null,
+        controls: input?.getAttribute('aria-controls') ?? null,
+        listboxCount: document.querySelectorAll(
+          '#quick-reference-dialog [role="listbox"]',
+        ).length,
+      };
+    });
+    assert.equal(emptyCombobox.expanded, 'false');
+    assert.equal(emptyCombobox.controls, null);
+    assert.equal(emptyCombobox.listboxCount, 0);
+
+    // Clear filter keeps keyboard focus on #quick-ref-search and exposes exactly one selected option.
     await page.locator('.quick-ref-clear').click();
-    const focusedAfterClear = await page.evaluate(
-      () => document.activeElement?.id ?? '',
+    const afterClear = await page.evaluate(() => {
+      const list = document.getElementById('quick-ref-options-list');
+      const selected = [
+        ...(list?.querySelectorAll('[role="option"][aria-selected="true"]') ??
+          []),
+      ];
+      return {
+        focusedId: document.activeElement?.id ?? '',
+        selectedIds: selected.map((node) => node.id),
+      };
+    });
+    assert.equal(afterClear.focusedId, 'quick-ref-search');
+    assert.deepEqual(afterClear.selectedIds, ['quick-ref-opt-dorian']);
+
+    // Tabbing out of #quick-ref-search skips tabIndex=-1 listbox options and lands in the footer,
+    // and Shift+Tab returns straight to #quick-ref-search.
+    await page.keyboard.press('Tab');
+    const tabbedToFooter = await page.evaluate(() => {
+      const footer = document.querySelector(
+        '#quick-reference-dialog .quick-ref-foot',
+      );
+      return Boolean(footer && footer.contains(document.activeElement));
+    });
+    assert.equal(tabbedToFooter, true);
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(
+      await page.evaluate(() => document.activeElement?.id ?? ''),
+      'quick-ref-search',
     );
-    assert.equal(focusedAfterClear, 'quick-ref-search');
 
     // Alias search filters scales and pressing Enter applies + closes in place without jumping scroll.
     await page.locator('#quick-ref-search').fill('Aeolian');
