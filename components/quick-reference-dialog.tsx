@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -179,8 +179,7 @@ export function QuickReferenceDialog({
   );
 
   const indexByValue = useMemo(
-    () =>
-      new Map(orderedChoices.map((choice, index) => [choice.value, index])),
+    () => new Map(orderedChoices.map((choice, index) => [choice.value, index])),
     [orderedChoices],
   );
 
@@ -198,7 +197,7 @@ export function QuickReferenceDialog({
     if (query) return;
     const list = listRef.current;
     const selectedButton = list?.querySelector<HTMLElement>(
-      '[aria-pressed="true"]',
+      '[aria-selected="true"]',
     );
     scrollOptionIntoList(list, selectedButton ?? null);
   }, [kind, query]);
@@ -211,6 +210,10 @@ export function QuickReferenceDialog({
     );
     scrollOptionIntoList(list, target ?? null);
   }, [activeOptionId]);
+
+  const setListRef = useCallback((node: HTMLDivElement | null) => {
+    listRef.current = node;
+  }, []);
 
   const modal = (
     <div className={`quick-ref-root${entered ? ' is-in' : ''}`}>
@@ -354,8 +357,12 @@ export function QuickReferenceDialog({
                 name="quick-ref-search"
                 type="search"
                 role="combobox"
-                aria-expanded="true"
-                aria-controls="quick-ref-options-list"
+                aria-expanded={orderedChoices.length > 0}
+                aria-controls={
+                  orderedChoices.length > 0
+                    ? 'quick-ref-options-list'
+                    : undefined
+                }
                 aria-autocomplete="list"
                 aria-activedescendant={activeOptionId}
                 value={query}
@@ -423,71 +430,92 @@ export function QuickReferenceDialog({
                 : ''}
             </p>
 
-            <section
-              ref={listRef}
-              id="quick-ref-options-list"
-              className="quick-ref-list"
-              aria-label={
-                kind === 'scales'
-                  ? 'Matching scales and modes'
-                  : 'Matching chord qualities'
-              }
-            >
-              {grouped.length === 0 ? (
+            {grouped.length === 0 ? (
+              <div className="quick-ref-list">
                 <p className="quick-ref-empty">
                   No matching {kind === 'scales' ? 'scales' : 'chords'}. Try
                   another name or clear the filter.
                 </p>
-              ) : (
-                grouped.map((group) => (
-                  <div
-                    key={group.label || 'default'}
-                    className="quick-ref-group"
-                  >
-                    {group.label && (
-                      <p className="quick-ref-group-label">{group.label}</p>
-                    )}
-                    <div className="quick-ref-options">
-                      {group.items.map((choice) => {
-                        const flatIndex = indexByValue.get(choice.value) ?? -1;
-                        const selected = choice.value === value;
-                        const highlighted =
-                          safeActiveIndex >= 0 && flatIndex === safeActiveIndex;
-                        const description = musicChoiceDescription(
-                          choice,
-                          searchKind,
-                        );
-                        return (
-                          <button
-                            key={choice.value}
-                            id={`quick-ref-opt-${choice.value}`}
-                            type="button"
-                            className={`quick-ref-option${highlighted ? ' is-highlighted' : ''}`}
-                            aria-pressed={selected}
-                            onClick={() => {
-                              onSelectValue(choice.value);
-                              onClose();
-                            }}
-                          >
-                            <span className="quick-ref-option-text">
-                              <span>{choice.label}</span>
-                              {description && <small>{description}</small>}
-                            </span>
-                            {selected && (
-                              <Check
-                                size={15}
-                                aria-hidden="true"
-                                className="quick-ref-check"
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
+              </div>
+            ) : (
+              <div
+                ref={setListRef}
+                id="quick-ref-options-list"
+                role="listbox"
+                tabIndex={-1}
+                className="quick-ref-list"
+                aria-label={
+                  kind === 'scales'
+                    ? 'Matching scales and modes'
+                    : 'Matching chord qualities'
+                }
+              >
+                {grouped.map((group, groupIndex) => {
+                  const groupLabelId = group.label
+                    ? `quick-ref-group-${groupIndex}`
+                    : undefined;
+                  return (
+                    <div
+                      key={group.label || 'default'}
+                      role={groupLabelId ? 'group' : undefined}
+                      aria-labelledby={groupLabelId}
+                      className="quick-ref-group"
+                    >
+                      {group.label && (
+                        <div
+                          id={groupLabelId}
+                          role="presentation"
+                          className="quick-ref-group-label"
+                        >
+                          {group.label}
+                        </div>
+                      )}
+                      <div className="quick-ref-options">
+                        {group.items.map((choice) => {
+                          const flatIndex =
+                            indexByValue.get(choice.value) ?? -1;
+                          const selected = choice.value === value;
+                          const highlighted =
+                            safeActiveIndex >= 0 &&
+                            flatIndex === safeActiveIndex;
+                          const description = musicChoiceDescription(
+                            choice,
+                            searchKind,
+                          );
+                          return (
+                            <button
+                              key={choice.value}
+                              id={`quick-ref-opt-${choice.value}`}
+                              type="button"
+                              role="option"
+                              tabIndex={-1}
+                              aria-selected={selected}
+                              className={`quick-ref-option${highlighted ? ' is-highlighted' : ''}`}
+                              onClick={() => {
+                                onSelectValue(choice.value);
+                                onClose();
+                              }}
+                            >
+                              <span className="quick-ref-option-text">
+                                <span>{choice.label}</span>
+                                {description && <small>{description}</small>}
+                              </span>
+                              {selected && (
+                                <Check
+                                  size={15}
+                                  aria-hidden="true"
+                                  className="quick-ref-check"
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))
-              )}
-            </section>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
