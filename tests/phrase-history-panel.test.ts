@@ -4,64 +4,19 @@ import type { Page } from 'playwright';
 import { PHRASE_HISTORY_KEY } from '../lib/phrase-history.ts';
 import { RHYTHM_LABEL, type RhythmId } from '../lib/phrase.ts';
 import { TRAY_KEY } from '../lib/tray.ts';
-import {
-  gotoApp,
-  openPhrases,
-  reloadApp,
-  searchOption,
-  selectOption,
-} from './app-page.ts';
+import { gotoApp, openPhrases, reloadApp } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
-
-async function seedOf(page: Page) {
-  return page.locator('.phrase-seed input').inputValue();
-}
-
-async function phraseNotes(page: Page) {
-  return page.locator('.phrase-panel ol.sr-only li').allTextContents();
-}
-
-const menuStepMs = 5_000;
-
-async function controlShows(page: Page, id: string, expected: string) {
-  await page.waitForFunction(
-    ({ controlId, label }) => {
-      const text = document.getElementById(controlId)?.innerText ?? '';
-      return text.replace(/\s+/g, ' ').trim().includes(label);
-    },
-    { controlId: id, label: expected },
-    { timeout: menuStepMs },
-  );
-}
-
-async function chooseRoot(page: Page, name: string) {
-  await selectOption(
-    page.locator('#explore-root'),
-    page.getByRole('option', { name, exact: true }),
-    { timeout: menuStepMs },
-  );
-  await controlShows(page, 'explore-root', name);
-}
-
-async function chooseSearch(
-  page: Page,
-  searchLabel: string,
-  query: string,
-  optionName: string | RegExp,
-) {
-  const label = await searchOption(
-    page.locator('#explore-type'),
-    page.getByRole('combobox', { name: searchLabel }),
-    query,
-    page.getByRole('option', {
-      name: optionName,
-      exact: typeof optionName === 'string',
-    }),
-    { timeout: menuStepMs },
-  );
-  await controlShows(page, 'explore-type', label);
-}
+import {
+  chooseRoot,
+  chooseSearch,
+  phraseNotes,
+  playLooping,
+  restartFlags,
+  seedChangedFrom,
+  seedOf,
+  watchRestart,
+} from './phrase-panel-helpers.ts';
 
 async function historyEntries(page: Page) {
   return page.evaluate((key) => {
@@ -213,8 +168,7 @@ void test('back and forward restore the last phrases on a phone width', async (t
 
     const first = await seedOf(page);
     await page.getByRole('button', { name: 'New phrase' }).click();
-    const second = await seedOf(page);
-    assert.notEqual(second, first);
+    const second = await seedChangedFrom(page, first);
     assert.equal(await previous.isDisabled(), false);
     assert.equal(await next.isDisabled(), true);
 
@@ -291,59 +245,9 @@ void test('stepping back while looping waits for the current pass', async (t) =>
     await freshPhrases(page, server.origin, 1280);
     const first = await seedOf(page);
     await page.getByRole('button', { name: 'New phrase' }).click();
-    assert.notEqual(await seedOf(page), first);
-    await page.locator('.phrase-action', { hasText: 'Loop' }).click();
-    await page
-      .locator('.phrase-action[aria-pressed="true"]', { hasText: 'Loop' })
-      .waitFor();
-    await page.locator('.phrase-action', { hasText: 'Play' }).click();
-    await page
-      .locator('#phrase-seed-help', { hasText: 'Looping this phrase.' })
-      .waitFor({ timeout: 15000 });
-    await page.waitForFunction(
-      () => {
-        const head = document.querySelector<HTMLElement>(
-          '[data-phrase-playhead]:not([hidden])',
-        );
-        if (head?.dataset.phrasePlayhead !== '2') return false;
-        const left = Number.parseFloat(head.style.left);
-        return left > 12 && left < 40;
-      },
-      undefined,
-      { timeout: 8000 },
-    );
-    await page.evaluate(() => {
-      const view = window as Window & {
-        __phraseSawStarting?: boolean;
-        __phraseRestarted?: boolean;
-      };
-      view.__phraseSawStarting = false;
-      view.__phraseRestarted = false;
-      const status = document.querySelector('#phrase-seed-help');
-      const note = () => {
-        if (status?.textContent?.includes('Starting')) {
-          view.__phraseSawStarting = true;
-        }
-      };
-      if (status) {
-        new MutationObserver(note).observe(status, {
-          childList: true,
-          characterData: true,
-          subtree: true,
-        });
-      }
-      const sample = () => {
-        const head = document.querySelector<HTMLElement>(
-          '[data-phrase-playhead]:not([hidden])',
-        );
-        const left = Number.parseFloat(head?.style.left ?? '');
-        if (head?.dataset.phrasePlayhead === '1' && left < 25) {
-          view.__phraseRestarted = true;
-        }
-        requestAnimationFrame(sample);
-      };
-      requestAnimationFrame(sample);
-    });
+    await seedChangedFrom(page, first);
+    await playLooping(page, { bpm: 60 });
+    await watchRestart(page);
     await page.getByRole('button', { name: 'Previous phrase' }).click();
     assert.equal(await seedOf(page), first);
     // Still inside this bar. The queued change waits for the loop seam
@@ -352,16 +256,7 @@ void test('stepping back while looping waits for the current pass', async (t) =>
     await page.evaluate(
       () => new Promise((resolve) => setTimeout(resolve, 800)),
     );
-    const flags = await page.evaluate(() => {
-      const view = window as Window & {
-        __phraseSawStarting?: boolean;
-        __phraseRestarted?: boolean;
-      };
-      return {
-        sawStarting: view.__phraseSawStarting === true,
-        restarted: view.__phraseRestarted === true,
-      };
-    });
+    const flags = await restartFlags(page);
     assert.equal(flags.restarted, false);
     assert.equal(flags.sawStarting, false);
     const status = await page.locator('#phrase-seed-help').innerText();
@@ -392,9 +287,10 @@ void test('back restores the key, scale, chord, and notes together', async (t) =
     await page.getByRole('button', { name: '4 bars' }).click();
     await chooseRoot(page, 'E');
     await chooseSearch(page, 'Search scale / mode', 'mixo', 'Mixolydian');
+    const beforeFirstSeed = await seedOf(page);
     await page.getByRole('button', { name: 'New phrase' }).click();
+    const firstSeed = await seedChangedFrom(page, beforeFirstSeed);
     const firstNotes = await phraseNotes(page);
-    const firstSeed = await seedOf(page);
     assert.ok(firstNotes.length > 2, firstNotes.join(' | '));
     assert.match(
       await page.locator('.phrase-heading p').innerText(),
@@ -407,9 +303,10 @@ void test('back restores the key, scale, chord, and notes together', async (t) =
     await chooseSearch(page, 'Search chord quality', 'minor', /^Minor m$/);
     const drifted = await phraseNotes(page);
     assert.notDeepEqual(drifted, firstNotes);
+    const beforeSecondSeed = await seedOf(page);
     await page.getByRole('button', { name: 'New phrase' }).click();
+    const secondSeed = await seedChangedFrom(page, beforeSecondSeed);
     const secondNotes = await phraseNotes(page);
-    const secondSeed = await seedOf(page);
     assert.notDeepEqual(secondNotes, firstNotes);
     assert.match(
       await page.locator('.phrase-heading p').innerText(),
@@ -532,9 +429,10 @@ void test('a reload in another key steps back to the last saved phrase', async (
     await page.getByRole('button', { name: '4 bars' }).click();
     await chooseRoot(page, 'E');
     await chooseSearch(page, 'Search scale / mode', 'mixo', 'Mixolydian');
+    const beforeSavedSeed = await seedOf(page);
     await page.getByRole('button', { name: 'New phrase' }).click();
+    const savedSeed = await seedChangedFrom(page, beforeSavedSeed);
     const savedNotes = await phraseNotes(page);
-    const savedSeed = await seedOf(page);
     const raw = await page.evaluate(
       (key) => localStorage.getItem(key),
       PHRASE_HISTORY_KEY,
@@ -856,9 +754,11 @@ void test('the lock guard ignores a cross-tab write for a different key or phras
   });
   try {
     await freshPhrases(page, server.origin, 1280);
+    const initial = await seedOf(page);
     await page.getByRole('button', { name: 'New phrase' }).click();
+    const middle = await seedChangedFrom(page, initial);
     await page.getByRole('button', { name: 'New phrase' }).click();
-    const seed = await seedOf(page);
+    const seed = await seedChangedFrom(page, middle);
     const notes = await phraseNotes(page);
     const plan = await page.locator('.phrase-plan').innerText();
     await page.locator('.phrase-action', { hasText: 'Play' }).click();

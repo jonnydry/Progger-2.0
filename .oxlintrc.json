@@ -12,7 +12,8 @@
   ],
   "jsPlugins": [
     "./scripts/oxlint-hydration-plugin.mjs",
-    "./scripts/oxlint-headroom-plugin.mjs"
+    "./scripts/oxlint-headroom-plugin.mjs",
+    "./scripts/oxlint-a11y-plugin.mjs"
   ],
   "categories": {
     "correctness": "error"
@@ -60,7 +61,8 @@
     "progger/no-react-internals": "error",
     "progger/hydrated-app-navigation": "error",
     "progger/no-action-retry-loop": "error",
-    "progger-headroom/no-live-headroom-fixture": "error"
+    "progger-headroom/no-live-headroom-fixture": "error",
+    "progger-a11y/valid-combobox-popup": "error"
   },
   "overrides": [
     {
@@ -68,7 +70,8 @@
         "app/page.tsx",
         "components/fretboard.tsx",
         "components/voicing-diagram.tsx",
-        "components/match-chords.tsx"
+        "components/match-chords.tsx",
+        "components/quick-reference-dialog.tsx"
       ],
       "rules": {
         "jsx-a11y/prefer-tag-over-role": "off"
