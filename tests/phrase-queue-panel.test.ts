@@ -2,107 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Browser, Page } from 'playwright';
 import { TRAY_KEY } from '../lib/tray.ts';
-import {
-  gotoApp,
-  openPhrases,
-  searchOption,
-  selectOption,
-} from './app-page.ts';
+import { gotoApp, openPhrases } from './app-page.ts';
 import { launchNamed } from './browser-launch.ts';
 import { acquireDevServer } from './dev-server.ts';
-
-async function watchRestart(page: Page) {
-  await page.evaluate(() => {
-    const view = window as Window & {
-      __phraseSawStarting?: boolean;
-      __phraseRestarted?: boolean;
-    };
-    view.__phraseSawStarting = false;
-    view.__phraseRestarted = false;
-    const status = document.querySelector('#phrase-seed-help');
-    const note = () => {
-      if (status?.textContent?.includes('Starting')) {
-        view.__phraseSawStarting = true;
-      }
-    };
-    if (status) {
-      new MutationObserver(note).observe(status, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-      });
-    }
-    const sample = () => {
-      const head = document.querySelector<HTMLElement>(
-        '[data-phrase-playhead]:not([hidden])',
-      );
-      const left = Number.parseFloat(head?.style.left ?? '');
-      if (head?.dataset.phrasePlayhead === '1' && left < 25) {
-        view.__phraseRestarted = true;
-      }
-      requestAnimationFrame(sample);
-    };
-    requestAnimationFrame(sample);
-  });
-}
-
-async function restartFlags(page: Page) {
-  return page.evaluate(() => {
-    const view = window as Window & {
-      __phraseSawStarting?: boolean;
-      __phraseRestarted?: boolean;
-    };
-    return {
-      sawStarting: view.__phraseSawStarting === true,
-      restarted: view.__phraseRestarted === true,
-    };
-  });
-}
-
-async function playLooping(page: Page, options?: { bpm?: number }) {
-  await page
-    .locator('button[aria-pressed="true"]', { hasText: '2 bars' })
-    .waitFor();
-  if (options?.bpm !== undefined) {
-    const tempoInput = page.locator(
-      'label.phrase-tempo:not(.phrase-swing) input',
-    );
-    await tempoInput.fill(String(options.bpm));
-    await page
-      .locator('label.phrase-tempo:not(.phrase-swing) output', {
-        hasText: `${options.bpm} BPM`,
-      })
-      .waitFor({ timeout: menuStepMs });
-  }
-  await page.locator('.phrase-action', { hasText: 'Loop' }).click();
-  await page
-    .locator('.phrase-action[aria-pressed="true"]', { hasText: 'Loop' })
-    .waitFor();
-  await page.locator('.phrase-action', { hasText: 'Play' }).click();
-  await page
-    .locator('#phrase-seed-help', { hasText: 'Looping this phrase.' })
-    .waitFor({ timeout: 15000 });
-  // Catch bar 2 early so the test has generous headroom before bar 3's
-  // handoff, while keeping the timeout long enough to catch pass 2 on
-  // contended runners even at slower tempos.
-  await page.waitForFunction(
-    () => {
-      const head = document.querySelector<HTMLElement>(
-        '[data-phrase-playhead]:not([hidden])',
-      );
-      if (head?.dataset.phrasePlayhead !== '2') return false;
-      const left = Number.parseFloat(head.style.left);
-      return left > 2 && left < 30;
-    },
-    undefined,
-    { timeout: 16000 },
-  );
-}
-
-/** What the screen is describing: the spoken note list follows the frame. */
-async function phraseNotes(page: Page) {
-  return page.locator('.phrase-panel ol.sr-only li').allTextContents();
-}
+import {
+  MENU_STEP_MS,
+  chooseRoot,
+  chooseSearch,
+  phraseNotes,
+  playLooping,
+  restartFlags,
+  seedChangedFrom,
+  seedOf,
+  watchRestart,
+} from './phrase-panel-helpers.ts';
 
 async function staffBars(page: Page) {
   return page
@@ -110,24 +23,6 @@ async function staffBars(page: Page) {
     .evaluateAll((nodes) =>
       nodes.map((node) => (node as HTMLElement).dataset.phraseBar),
     );
-}
-
-async function seedOf(page: Page) {
-  return page.locator('.phrase-seed input').inputValue();
-}
-
-/** Wait for the seed control to leave `before`, instead of trusting one read. */
-async function seedChangedFrom(page: Page, before: string) {
-  await page.waitForFunction(
-    (previous) => {
-      const input =
-        document.querySelector<HTMLInputElement>('.phrase-seed input');
-      return input !== null && input.value !== '' && input.value !== previous;
-    },
-    before,
-    { timeout: 5000 },
-  );
-  return seedOf(page);
 }
 
 /** Record any change to the spoken note list until read back. */
@@ -271,28 +166,6 @@ async function holdPhraseHandoff(page: Page) {
   );
 }
 
-const menuStepMs = 5_000;
-
-async function controlShows(page: Page, id: string, expected: string) {
-  await page.waitForFunction(
-    ({ controlId, label }) => {
-      const text = document.getElementById(controlId)?.innerText ?? '';
-      return text.replace(/\s+/g, ' ').trim().includes(label);
-    },
-    { controlId: id, label: expected },
-    { timeout: menuStepMs },
-  );
-}
-
-async function chooseRoot(page: Page, name: string) {
-  await selectOption(
-    page.locator('#explore-root'),
-    page.getByRole('option', { name, exact: true }),
-    { timeout: menuStepMs },
-  );
-  await controlShows(page, 'explore-root', name);
-}
-
 /**
  * Choosing a new length while Loop is on must not restart the pass.
  * start() would flash "Starting…". The queued phrase waits for the next
@@ -364,7 +237,7 @@ void test('choosing bars while a pass is finishing does not restart it', async (
     await page.locator('.phrase-action', { hasText: 'Loop' }).click();
     await page
       .locator('#phrase-seed-help', { hasText: 'Playing this phrase.' })
-      .waitFor({ timeout: menuStepMs });
+      .waitFor({ timeout: MENU_STEP_MS });
     await watchRestart(page);
     await page.getByRole('button', { name: '4 bars' }).click();
     await page.evaluate(
@@ -385,25 +258,6 @@ void test('choosing bars while a pass is finishing does not restart it', async (
     await server?.release();
   }
 });
-
-async function chooseSearch(
-  page: Page,
-  searchLabel: string,
-  query: string,
-  optionName: string | RegExp,
-) {
-  const label = await searchOption(
-    page.locator('#explore-type'),
-    page.getByRole('combobox', { name: searchLabel }),
-    query,
-    page.getByRole('option', {
-      name: optionName,
-      exact: typeof optionName === 'string',
-    }),
-    { timeout: menuStepMs },
-  );
-  await controlShows(page, 'explore-type', label);
-}
 
 /**
  * Two quick New presses during a loop queue only the second phrase. The
@@ -465,7 +319,7 @@ void test('two quick New phrases while Loop is on never show the dropped phrase'
     assert.equal(await seedOf(page), queuedSeed);
     await page
       .locator('#phrase-seed-help', { hasText: 'Looping this phrase.' })
-      .waitFor({ timeout: menuStepMs });
+      .waitFor({ timeout: MENU_STEP_MS });
   } finally {
     await page?.close();
     await browser?.close();
@@ -498,7 +352,7 @@ void test('New phrase while a pass is finishing keeps the finishing phrase on sc
     await page.locator('.phrase-action', { hasText: 'Loop' }).click();
     await page
       .locator('#phrase-seed-help', { hasText: 'Playing this phrase.' })
-      .waitFor({ timeout: menuStepMs });
+      .waitFor({ timeout: MENU_STEP_MS });
     await page.getByRole('button', { name: 'New phrase' }).click();
     await page.evaluate(
       () => new Promise((resolve) => setTimeout(resolve, 400)),
@@ -525,7 +379,7 @@ void test('New phrase while a pass is finishing keeps the finishing phrase on sc
     );
     await page
       .locator('#phrase-seed-help', { hasText: 'Playing this phrase.' })
-      .waitFor({ timeout: menuStepMs });
+      .waitFor({ timeout: MENU_STEP_MS });
   } finally {
     await page?.close();
     await browser?.close();
@@ -770,7 +624,7 @@ void test('Loop off, on, and off in one cadence does not leave the player loopin
     await loopKey.click();
     await page
       .locator('#phrase-seed-help', { hasText: 'Playing this phrase.' })
-      .waitFor({ timeout: menuStepMs });
+      .waitFor({ timeout: MENU_STEP_MS });
     await loopKey.click();
     await page
       .locator('.phrase-action[aria-pressed="true"]', { hasText: 'Loop' })
