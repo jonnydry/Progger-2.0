@@ -21,12 +21,12 @@ import {
 } from '@/lib/music-search';
 import { noteDescription, readableNoteName } from '@/lib/note-presentation';
 import { quickRootOptions } from '@/lib/quick-reference';
-import { focusTrayTab } from '@/lib/tray';
+import { useModalDialog } from '@/components/use-modal-dialog';
 
-const FOCUSABLE =
-  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
-
-function scrollOptionIntoList(list: HTMLElement | null, el: HTMLElement | null) {
+function scrollOptionIntoList(
+  list: HTMLElement | null,
+  el: HTMLElement | null,
+) {
   if (!list || !el) return;
   const listRect = list.getBoundingClientRect();
   const elRect = el.getBoundingClientRect();
@@ -82,74 +82,19 @@ export function QuickReferenceDialog({
   onCollapsePanels,
   onClose,
 }: QuickReferenceDialogProps) {
-  const [entered, setEntered] = useState(false);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(-1);
   const panelRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLElement>(null);
-  const closeAction = useRef(onClose);
-  const restoreOpenerFocus = useRef(true);
 
-  useEffect(() => {
-    closeAction.current = onClose;
-  }, [onClose]);
-
-  useEffect(() => {
-    const panel = panelRef.current;
-    const opener = document.activeElement;
-    const container = panel?.closest('.quick-ref-root');
-    const covered: HTMLElement[] = [];
-    for (const child of document.body.children) {
-      if (!(child instanceof HTMLElement) || child === container) continue;
-      if (child.hasAttribute('inert')) continue;
-      child.setAttribute('inert', '');
-      covered.push(child);
-    }
-    closeRef.current?.focus({ preventScroll: true });
-    const frame = requestAnimationFrame(() => setEntered(true));
-
-    function focusable(): HTMLElement[] {
-      if (!panel) return [];
-      return [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-        (node) => !node.hasAttribute('disabled'),
-      );
-    }
-
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        closeAction.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const items = focusable();
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!first || !last) {
-        event.preventDefault();
-        return;
-      }
-      const active = document.activeElement;
-      const index = items.findIndex((node) => node === active);
-      if (focusTrayTab(items, index, event.shiftKey)) event.preventDefault();
-    }
-
-    document.addEventListener('keydown', onKey);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', onKey);
-      for (const child of covered) child.removeAttribute('inert');
-      if (
-        restoreOpenerFocus.current &&
-        opener instanceof HTMLElement &&
-        opener.isConnected
-      ) {
-        opener.focus({ preventScroll: true });
-      }
-    };
-  }, []);
+  const { entered, suppressOpenerFocus } = useModalDialog({
+    panelRef,
+    initialFocusRef: closeRef,
+    onClose,
+    escapeInInputs: true,
+  });
 
   const rootChoices = useMemo(
     () => quickRootOptions(root, roots),
@@ -179,8 +124,7 @@ export function QuickReferenceDialog({
   );
 
   const indexByValue = useMemo(
-    () =>
-      new Map(orderedChoices.map((choice, index) => [choice.value, index])),
+    () => new Map(orderedChoices.map((choice, index) => [choice.value, index])),
     [orderedChoices],
   );
 
@@ -219,7 +163,7 @@ export function QuickReferenceDialog({
         className="quick-ref-backdrop"
         aria-label="Close quick reference menu"
         tabIndex={-1}
-        onClick={() => closeAction.current()}
+        onClick={onClose}
       />
       <dialog
         id="quick-reference-dialog"
@@ -257,7 +201,7 @@ export function QuickReferenceDialog({
             type="button"
             className="quick-ref-close"
             aria-label="Close quick reference menu"
-            onClick={() => closeAction.current()}
+            onClick={onClose}
           >
             <X size={18} aria-hidden="true" />
           </button>
@@ -331,7 +275,7 @@ export function QuickReferenceDialog({
                   type="button"
                   className="quick-ref-context-back"
                   onClick={() => {
-                    restoreOpenerFocus.current = false;
+                    suppressOpenerFocus();
                     onClose();
                     onReturnToMatch();
                   }}
@@ -495,7 +439,7 @@ export function QuickReferenceDialog({
           <button
             type="button"
             onClick={() => {
-              restoreOpenerFocus.current = false;
+              suppressOpenerFocus();
               onClose();
               onJumpToNeck();
             }}
@@ -505,7 +449,7 @@ export function QuickReferenceDialog({
           <button
             type="button"
             onClick={() => {
-              restoreOpenerFocus.current = false;
+              suppressOpenerFocus();
               onClose();
               onJumpToTop();
             }}
@@ -517,7 +461,7 @@ export function QuickReferenceDialog({
               type="button"
               className="quick-ref-collapse"
               onClick={() => {
-                restoreOpenerFocus.current = false;
+                suppressOpenerFocus();
                 onCollapsePanels();
                 onClose();
               }}

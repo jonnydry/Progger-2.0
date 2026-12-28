@@ -1,5 +1,9 @@
 import { QUALITIES } from './harmony.ts';
 import { ROOTS, SCALES, pretty } from './music.ts';
+export {
+  focusModalTab as focusTrayTab,
+  modalFocusMove as trayFocusMove,
+} from './modal-dialog.ts';
 import {
   parsePersistedPhrasePlan,
   type PersistedPhrasePlan,
@@ -257,19 +261,6 @@ export function traySaveMessage(
     : 'Could not save this phrase.';
 }
 
-/** Where Tab should land. `null` leaves the browser on its next control. */
-export function trayFocusMove(input: {
-  count: number;
-  index: number;
-  shift: boolean;
-}): number | null {
-  if (input.count <= 0) return null;
-  if (input.index < 0) return input.shift ? input.count - 1 : 0;
-  if (input.shift && input.index === 0) return input.count - 1;
-  if (!input.shift && input.index === input.count - 1) return 0;
-  return null;
-}
-
 /** A phrase player stops for every stop event except the one it just sent. */
 export function phraseStopApplies(
   owner: 'panel' | 'tray',
@@ -333,18 +324,6 @@ export function bindPhraseStop(
   };
   target.addEventListener(PHRASE_STOP_EVENT, onStop);
   return () => target.removeEventListener(PHRASE_STOP_EVENT, onStop);
-}
-
-/** Tab from either end of the tray. Returns whether focus moved. */
-export function focusTrayTab(
-  items: readonly { focus(): void }[],
-  index: number,
-  shift: boolean,
-): boolean {
-  const move = trayFocusMove({ count: items.length, index, shift });
-  if (move === null) return false;
-  items[move]?.focus();
-  return true;
 }
 
 export function trayRenameStart(): { cancelled: false } {

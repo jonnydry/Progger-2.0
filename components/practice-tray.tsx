@@ -18,11 +18,11 @@ import { QUALITIES } from '@/lib/harmony';
 import { SCALES, pretty } from '@/lib/music';
 import { encodePhraseMidi } from '@/lib/tray-midi';
 import { phraseTabText } from '@/lib/tray-tab';
+import { useModalDialog } from '@/components/use-modal-dialog';
 import {
   bindPhraseStop,
   dispatchPhraseStop,
   emptyTray,
-  focusTrayTab,
   getTray,
   insertTrayItem,
   removeTrayItem,
@@ -43,9 +43,6 @@ import {
   type TrayPhrase,
   type TrayScaleBookmark,
 } from '@/lib/tray';
-
-const FOCUSABLE =
-  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 type Player = {
   start(input: {
@@ -115,7 +112,6 @@ export function PracticeTray({
     trayReadable,
     () => true,
   );
-  const [entered, setEntered] = useState(false);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -129,64 +125,14 @@ export function PracticeTray({
   const closeRef = useRef<HTMLButtonElement>(null);
   const playerRef = useRef<Player | null>(null);
   const playToken = useRef(0);
-  const closeAction = useRef(onClose);
   const renameCancelled = useRef(false);
 
-  useEffect(() => {
-    closeAction.current = onClose;
-  }, [onClose]);
-
-  useEffect(() => {
-    const panel = panelRef.current;
-    const opener = document.activeElement;
-    const root = panel?.closest('.practice-tray-root');
-    const covered: HTMLElement[] = [];
-    for (const child of document.body.children) {
-      if (!(child instanceof HTMLElement) || child === root) continue;
-      if (child.hasAttribute('inert')) continue;
-      child.setAttribute('inert', '');
-      covered.push(child);
-    }
-    closeRef.current?.focus();
-    const frame = requestAnimationFrame(() => setEntered(true));
-    function focusable(): HTMLElement[] {
-      if (!panel) return [];
-      return [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-        (node) => !node.hasAttribute('disabled'),
-      );
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        const target = event.target;
-        if (
-          target instanceof HTMLInputElement ||
-          target instanceof HTMLTextAreaElement
-        )
-          return;
-        event.preventDefault();
-        closeAction.current();
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const items = focusable();
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!first || !last) {
-        event.preventDefault();
-        return;
-      }
-      const active = document.activeElement;
-      const index = items.findIndex((node) => node === active);
-      if (focusTrayTab(items, index, event.shiftKey)) event.preventDefault();
-    }
-    document.addEventListener('keydown', onKey);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', onKey);
-      for (const child of covered) child.removeAttribute('inert');
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
+  const { entered } = useModalDialog({
+    panelRef,
+    initialFocusRef: closeRef,
+    onClose,
+    escapeInInputs: false,
+  });
 
   useEffect(() => {
     const unbind = bindPhraseStop(window, 'tray', () => {
@@ -334,7 +280,7 @@ export function PracticeTray({
         className="practice-tray-backdrop"
         aria-label="Close stash"
         tabIndex={-1}
-        onClick={() => closeAction.current()}
+        onClick={onClose}
       />
       <dialog
         id="practice-tray"
@@ -354,7 +300,7 @@ export function PracticeTray({
             type="button"
             className="practice-tray-close"
             aria-label="Close stash"
-            onClick={() => closeAction.current()}
+            onClick={onClose}
           >
             <X size={18} aria-hidden="true" />
           </button>
