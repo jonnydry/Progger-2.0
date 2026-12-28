@@ -26,10 +26,7 @@ import { focusTrayTab } from '@/lib/tray';
 const FOCUSABLE =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-function scrollOptionIntoList(
-  list: HTMLElement | null,
-  el: HTMLElement | null,
-) {
+function scrollOptionIntoList(list: HTMLElement | null, el: HTMLElement | null) {
   if (!list || !el) return;
   const listRect = list.getBoundingClientRect();
   const elRect = el.getBoundingClientRect();
