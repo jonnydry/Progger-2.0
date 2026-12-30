@@ -70,7 +70,7 @@ void test(
       );
 
       // 2. Back-to-back menu switches (Active form -> Whole-neck overview ->
-      // Jump to fret) must not let the closing popup's 100ms exit transition
+      // Jump to fret) must not let the closing popup's exit transition
       // yank focus back and close the newly opened menu via focusOut.
       const overviewButton = page.getByRole('button', {
         name: 'Whole-neck overview',
@@ -118,8 +118,33 @@ void test(
           .locator('.overview-map[role="slider"]')
           .waitFor({ state: 'visible' });
         await jump.click();
-        // Hold Jump to fret open past Active form's 100ms animate-out window.
-        await page.waitForTimeout(160);
+        // Playwright's click returns before React commits the open state.
+        // Jump's aria-expanded can still be false for more than 160ms, so a
+        // fixed sleep races the open instead of checking that the menu stays
+        // open. Wait until Jump is actually expanded, then wait until Active
+        // form's exit has finished, and only then assert Jump stayed open.
+        await page.waitForFunction(
+          () =>
+            document
+              .querySelector('[aria-label="Jump to fret"]')
+              ?.getAttribute('aria-expanded') === 'true',
+        );
+        await page.waitForFunction(() => {
+          const form = document.querySelector(
+            '[aria-label="Active form starting fret on low E"]',
+          );
+          if (form?.getAttribute('aria-expanded') !== 'false') return false;
+          return ![
+            ...document.querySelectorAll('[data-slot="select-content"]'),
+          ].some((popup) => {
+            if (popup.hasAttribute('data-open')) return false;
+            const positioner = popup.parentElement;
+            return (
+              popup.hasAttribute('data-ending-style') ||
+              (popup.hasAttribute('data-closed') && !positioner?.hidden)
+            );
+          });
+        });
         assert.equal(
           await jump.getAttribute('aria-expanded'),
           'true',
